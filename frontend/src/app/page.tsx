@@ -1,15 +1,27 @@
-import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
-import SearchBar from "@/components/ui/SearchBar";
-import StateMessage from "@/components/ui/StateMessage";
+import { sampleStats } from "@/services/sampleData";
 
 export default function Home() {
+  const cards = [
+    { title: "Total Leads", value: sampleStats.totalLeads },
+    { title: "Total Contacts", value: sampleStats.totalContacts },
+    { title: "Total Companies", value: sampleStats.totalCompanies },
+    { title: "Total Deals", value: sampleStats.totalDeals },
+    { title: "Won Deals", value: sampleStats.wonDeals },
+    { title: "Sales Value", value: `₹${sampleStats.salesValue.toLocaleString("en-IN")}` },
+    { title: "Pending Tasks", value: sampleStats.pendingTasks },
+    { title: "Overdue Tasks", value: sampleStats.overdueTasks },
+  ];
+
   return (
-    <div className="flex flex-col items-start gap-4 p-6">
-      <SearchBar placeholder="Search..." />
-      <Card title="Total Leads (sample)" value={25} />
-      <Button>Export</Button>
-      <StateMessage message="No records found" />
+    <div className="p-6">
+      <h2 className="text-2xl font-bold">Dashboard</h2>
+      <p className="mb-4 text-sm opacity-70">Temporary sample data</p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map((card) => (
+          <Card key={card.title} title={card.title} value={card.value} />
+        ))}
+      </div>
     </div>
   );
 }
