@@ -1,5 +1,6 @@
 import Card from "@/components/ui/Card";
 import BarChart from "@/components/dashboard/BarChart";
+import RecentActivities from "@/components/dashboard/RecentActivities";
 import {
   sampleStats,
   leadsByStatus,
@@ -34,6 +35,7 @@ export default function Home() {
   <BarChart title="Monthly Sales (₹)" data={monthlySales} />
   <BarChart title="Won vs Lost" data={wonVsLost} />
 </div>
+<RecentActivities />
     </div>
   );
 }

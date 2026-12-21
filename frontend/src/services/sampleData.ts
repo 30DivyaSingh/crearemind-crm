@@ -39,3 +39,8 @@ export const wonVsLost = [
   { label: "Won", value: 4 },
   { label: "Lost", value: 3 },
 ];
+export const recentActivities = [
+  { id: 1, text: "Call with ABC Technologies", date: "21 Dec" },
+  { id: 2, text: "Proposal sent to XYZ Traders", date: "20 Dec" },
+  { id: 3, text: "Meeting with PQR Solutions", date: "18 Dec" },
+];
