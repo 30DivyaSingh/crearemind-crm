@@ -1,6 +1,12 @@
 import Card from "@/components/ui/Card";
-import { sampleStats } from "@/services/sampleData";
-
+import BarChart from "@/components/dashboard/BarChart";
+import {
+  sampleStats,
+  leadsByStatus,
+  dealsByStage,
+  monthlySales,
+  wonVsLost,
+} from "@/services/sampleData";
 export default function Home() {
   const cards = [
     { title: "Total Leads", value: sampleStats.totalLeads },
@@ -22,6 +28,12 @@ export default function Home() {
           <Card key={card.title} title={card.title} value={card.value} />
         ))}
       </div>
+      <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+  <BarChart title="Leads by Status" data={leadsByStatus} />
+  <BarChart title="Deals by Stage" data={dealsByStage} />
+  <BarChart title="Monthly Sales (₹)" data={monthlySales} />
+  <BarChart title="Won vs Lost" data={wonVsLost} />
+</div>
     </div>
   );
 }
