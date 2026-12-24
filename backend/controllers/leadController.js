@@ -39,7 +39,12 @@ exports.createLead = async (req, res) => {
 exports.getLeads = async (req, res) => {
     const filter = access(req);
     const { q, status } = req.query;
-    if (status) filter.status = String(status);
+    if (status) {
+        if (!Lead.schema.path('status').enumValues.includes(status)) {
+            return send(res, 400, 'Invalid status');
+        }
+        filter.status = status;
+    }
     if (q) {
         // Treat the search text as plain text, not a pattern
         const text = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

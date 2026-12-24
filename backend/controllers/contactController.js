@@ -61,6 +61,7 @@ exports.updateContact = async (req, res) => {
     const contact = await findContact(req);
     if (!contact) return send(res, 404, 'Contact not found');
     const data = pick(req.body);
+    if (String(data.company) === String(contact.company)) delete data.company; // NEW
     if (await badCompany(req, data)) return send(res, 400, 'Company not found or not allowed');
     contact.set(data);
     await contact.save();
