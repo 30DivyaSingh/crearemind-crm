@@ -14,9 +14,18 @@ type LoginResponse = {
   user: User;
 };
 
+type MeResponse = {
+  success: boolean;
+  user: User;
+};
+
 export function login(email: string, password: string) {
   return apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+}
+
+export function getCurrentUser(token: string) {
+  return apiRequest<MeResponse>("/api/auth/me", {}, token);
 }

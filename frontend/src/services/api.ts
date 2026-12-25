@@ -1,5 +1,14 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
@@ -26,11 +35,11 @@ export async function apiRequest<T>(
   const data = await response.json().catch(() => null);
 
   if (data === null) {
-    throw new Error("The server sent an unexpected response.");
+    throw new ApiError("The server sent an unexpected response.", response.status);
   }
 
   if (!response.ok) {
-    throw new Error(data.message || "Something went wrong.");
+    throw new ApiError(data.message || "Something went wrong.", response.status);
   }
 
   return data as T;
