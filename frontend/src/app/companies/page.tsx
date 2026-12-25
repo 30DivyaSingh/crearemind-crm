@@ -76,7 +76,9 @@ export default function CompaniesPage() {
             <tbody>
               {visible.map((company) => (
                 <tr key={company._id} className="border-b">
-                  <td className="p-2">{company.name}</td>
+                  <td className="p-2">
+  <Link href={`/companies/${company._id}`} className="underline">{company.name}</Link>
+</td>
                   <td className="p-2">{company.industry || "-"}</td>
                   <td className="p-2">{company.email || "-"}</td>
                   <td className="p-2">{company.phone || "-"}</td>
