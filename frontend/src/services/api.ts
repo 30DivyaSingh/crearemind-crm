@@ -5,6 +5,10 @@ export async function apiRequest<T>(
   options: RequestInit = {},
   token?: string
 ): Promise<T> {
+  if (!API_URL) {
+    throw new Error("API URL is not set. Check NEXT_PUBLIC_API_URL in .env.local.");
+  }
+
   let response: Response;
 
   try {
@@ -19,7 +23,11 @@ export async function apiRequest<T>(
     throw new Error("Cannot reach the server. Please try again.");
   }
 
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+
+  if (data === null) {
+    throw new Error("The server sent an unexpected response.");
+  }
 
   if (!response.ok) {
     throw new Error(data.message || "Something went wrong.");
