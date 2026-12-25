@@ -12,3 +12,5 @@
 
 ## Automated tests
 None yet. npm run lint and npm run build: not run.
+| Login form shows a clear message when the backend is not running | Passed |
+| Login with real credentials | Not verified (backend credentials pending) |
