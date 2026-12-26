@@ -98,7 +98,9 @@ export default function LeadsPage() {
             <tbody>
               {leads.map((lead) => (
                 <tr key={lead._id} className="border-b">
-                  <td className="p-2">{lead.name}</td>
+                  <td className="p-2">
+  <Link href={`/leads/${lead._id}`} className="underline">{lead.name}</Link>
+</td>
                   <td className="p-2">{lead.companyName || "-"}</td>
                   <td className="p-2">{lead.email || "-"}</td>
                   <td className="p-2">{lead.phone || "-"}</td>
