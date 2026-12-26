@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
@@ -54,6 +55,10 @@ export default function ContactsPage() {
   return (
     <div className="p-6">
       <h2 className="mb-4 text-2xl font-bold">Contacts</h2>
+            <Link href="/contacts/new" className="mb-4 inline-block rounded bg-blue-600 px-4 py-2 text-white">
+        Add Contact
+      </Link>
+      <br />
 
       <input
         type="search"
