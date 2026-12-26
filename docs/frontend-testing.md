@@ -8,13 +8,13 @@
 | Reports page shows the Sales table | Passed |
 | Login form shows a clear message when the backend is not running | Passed |
 | Wrong login details show "Invalid email or password" | Passed |
-| Login with real credentials (sales_rep) | Passed |
-| Dashboard shows live Total Leads count | Passed |
-| Dashboard shows live Contacts and Companies counts | Not verified |
-| Opening a page without login redirects to /login | Not verified |
-| Logout returns to the login page | Not verified |
+| Login with sales_rep account | Passed |
+| Login with manager account | Passed |
+| Dashboard shows live Leads, Contacts and Companies counts | Passed |
+| Sidebar shows the user name and role | Passed |
+| | Opening a page without login redirects to /login | Passed |
+| Logout returns to the login page | Passed |
 | Server unreachable with saved session shows Retry | Not verified |
-| Login with manager account | Not verified |
 | CSV file downloads and opens correctly | Not verified |
 | Other report types in dropdown | Not verified |
 | Phone width layout | Not verified |
