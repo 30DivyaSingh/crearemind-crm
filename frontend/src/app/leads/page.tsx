@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
@@ -50,6 +51,9 @@ export default function LeadsPage() {
   return (
     <div className="p-6">
       <h2 className="mb-4 text-2xl font-bold">Leads</h2>
+            <Link href="/leads/new" className="mb-4 inline-block rounded bg-blue-600 px-4 py-2 text-white">
+        Add Lead
+      </Link>
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
