@@ -90,7 +90,9 @@ export default function ContactsPage() {
             <tbody>
               {visible.map((contact) => (
                 <tr key={contact._id} className="border-b">
-                  <td className="p-2">{contact.name}</td>
+                  <td className="p-2">
+  <Link href={`/contacts/${contact._id}`} className="underline">{contact.name}</Link>
+</td>
                   <td className="p-2">{contact.jobTitle || "-"}</td>
                   <td className="p-2">{companyNames[contact.company ?? ""] || "-"}</td>
                   <td className="p-2">{contact.email || "-"}</td>
