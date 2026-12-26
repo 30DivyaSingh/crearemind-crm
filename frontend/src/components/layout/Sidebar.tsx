@@ -4,6 +4,8 @@ import Button from "@/components/ui/Button";
 const links = [
   { name: "Dashboard", href: "/" },
   { name: "Leads", href: "/leads" },
+  { name: "Companies", href: "/companies" },
+  { name: "Contacts", href: "/contacts" },
   { name: "Deals", href: "/deals" },
   { name: "Tasks", href: "/tasks" },
   { name: "Reports", href: "/reports" },

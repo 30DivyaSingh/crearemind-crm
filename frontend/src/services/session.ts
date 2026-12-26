@@ -1,6 +1,6 @@
 import type { User } from "./auth";
 
-const TOKEN_KEY = "crm_token";
+const TOKEN_KEY = "token";
 const USER_KEY = "crm_user";
 
 export function saveSession(token: string, user: User) {
