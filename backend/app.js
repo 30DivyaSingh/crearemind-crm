@@ -12,6 +12,9 @@ const cors = require("cors");
 
 const authRoutes = require("./routes/authRoutes");
 const testRoutes = require("./routes/testRoutes");
+const companyRoutes = require("./routes/companyRoutes");
+const contactRoutes = require("./routes/contactRoutes");
+const leadRoutes = require("./routes/leadRoutes");
 const connectDB = require("./config/db");
 
 const app = express();
@@ -45,6 +48,9 @@ app.get("/api/health", (req, res) => {
 // Authentication routes
 app.use("/api/auth", authRoutes);
 app.use("/api/test", testRoutes);
+app.use("/api/companies", companyRoutes);
+app.use("/api/contacts", contactRoutes);
+app.use("/api/leads", leadRoutes);
 
 // Handle unknown routes
 app.use(notFound);
