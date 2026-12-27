@@ -12,8 +12,8 @@
 | Login with manager account | Passed |
 | Dashboard shows live Leads, Contacts and Companies counts | Passed |
 | Sidebar shows the user name and role | Passed |
-| | Opening a page without login redirects to /login | Passed |
-| Logout returns to the login page | Passed |
+| Opening a page without login redirects to /login | Not verified |
+| Logout returns to the login page | Not verified |
 | Server unreachable with saved session shows Retry | Not verified |
 | CSV file downloads and opens correctly | Not verified |
 | Other report types in dropdown | Not verified |
