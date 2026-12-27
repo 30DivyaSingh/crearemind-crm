@@ -1,5 +1,31 @@
 const mongoose = require("mongoose");
 const Activity = require("../models/Activity");
+const Lead = require("../models/Lead");
+const Contact = require("../models/Contact");
+const Company = require("../models/Company");
+// Validate that the user can access a linked CRM record
+const validateRelatedRecord = async (Model, recordId, user) => {
+  if (!recordId) return { valid: true, record: null };
+
+  if (!mongoose.Types.ObjectId.isValid(recordId)) {
+    return { valid: false, message: "Invalid linked record ID." };
+  }
+
+  const record = await Model.findById(recordId);
+
+  if (!record || record.isArchived) {
+    return { valid: false, message: "Linked CRM record not found." };
+  }
+
+  const isOwner = record.owner?.toString() === user.userId.toString();
+  const isManager = user.role === "manager";
+
+  if (!isOwner && !isManager) {
+    return { valid: false, message: "You are not authorized to link this CRM record." };
+  }
+
+  return { valid: true, record };
+};
 
 // @desc    Create a new activity
 // @route   POST /api/activities
@@ -10,7 +36,10 @@ const createActivity = async (req, res) => {
       type,
       title,
       description,
-      activityDate
+      activityDate,
+      relatedLead,
+      relatedContact,
+      relatedCompany
     } = req.body;
 
     // Validate required fields
@@ -60,9 +89,62 @@ const createActivity = async (req, res) => {
         message: "Please provide a valid activity date."
       });
     }
+    // Only one CRM record can be linked to an activity
+    const linkedRecords = [
+      relatedLead,
+      relatedContact,
+      relatedCompany
+    ].filter(Boolean);
+
+    if (linkedRecords.length > 1) {
+      return res.status(400).json({
+        success: false,
+        message: "An activity can be linked to only one CRM record."
+      });
+    }
+
+    // Validate linked Lead
+    if (relatedLead) {
+      const result = await validateRelatedRecord(Lead, relatedLead, req.user);
+
+      if (!result.valid) {
+        return res.status(403).json({
+          success: false,
+          message: result.message
+        });
+      }
+    }
+
+    // Validate linked Contact
+    if (relatedContact) {
+      const result = await validateRelatedRecord(Contact, relatedContact, req.user);
+
+      if (!result.valid) {
+        return res.status(403).json({
+          success: false,
+          message: result.message
+        });
+      }
+    }
+
+    // Validate linked Company
+    if (relatedCompany) {
+      const result = await validateRelatedRecord(Company, relatedCompany, req.user);
+
+      if (!result.valid) {
+        return res.status(403).json({
+          success: false,
+          message: result.message
+        });
+      }
+    }
 
     // Create activity
+    
     const activity = await Activity.create({
+      relatedLead: relatedLead || null,
+      relatedContact: relatedContact || null,
+      relatedCompany: relatedCompany || null,
       type,
       title: title.trim(),
       description: description ? description.trim() : "",
@@ -94,14 +176,31 @@ const getActivities = async (req, res) => {
 
     // Managers can view all activities
     if (req.user.role !== "manager") {
+      const userId = req.user.userId;
+
+      const [leads, contacts, companies] = await Promise.all([
+        Lead.find({ owner: userId, isArchived: false }).select("_id"),
+        Contact.find({ owner: userId, isArchived: false }).select("_id"),
+        Company.find({ owner: userId, isArchived: false }).select("_id")
+      ]);
+
       filter = {
-        createdBy: req.user.userId
+        $or: [
+          { createdBy: userId },
+          { relatedLead: { $in: leads.map(record => record._id) } },
+          { relatedContact: { $in: contacts.map(record => record._id) } },
+          { relatedCompany: { $in: companies.map(record => record._id) } }
+        ]
       };
     }
 
     const activities = await Activity.find(filter)
       .populate("createdBy", "name email")
+      .populate("relatedLead", "name email companyName")
+      .populate("relatedContact", "name email phone")
+      .populate("relatedCompany", "name industry")
       .sort({ activityDate: -1 });
+
 
     res.status(200).json({
       success: true,
@@ -152,7 +251,15 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    const { type, title, description, activityDate } = req.body;
+    const {
+      type,
+      title,
+      description,
+      activityDate,
+      relatedLead,
+      relatedContact,
+      relatedCompany
+    } = req.body;
 
     // Validate activity type
     if (
@@ -197,6 +304,40 @@ const updateActivity = async (req, res) => {
         message: "Please provide a valid activity date."
       });
     }
+    // Validate linked CRM records when provided
+    const linkFields = [
+      { field: "relatedLead", Model: Lead },
+      { field: "relatedContact", Model: Contact },
+      { field: "relatedCompany", Model: Company }
+    ];
+
+    const updatedLinks = {
+      relatedLead: relatedLead !== undefined ? relatedLead : activity.relatedLead,
+      relatedContact: relatedContact !== undefined ? relatedContact : activity.relatedContact,
+      relatedCompany: relatedCompany !== undefined ? relatedCompany : activity.relatedCompany
+    };
+
+    const linkedRecords = Object.values(updatedLinks).filter(Boolean);
+
+    if (linkedRecords.length > 1) {
+      return res.status(400).json({
+        success: false,
+        message: "An activity can be linked to only one CRM record."
+      });
+    }
+
+    for (const { field, Model } of linkFields) {
+      if (req.body[field] !== undefined && req.body[field] !== null && req.body[field] !== "") {
+        const result = await validateRelatedRecord(Model, req.body[field], req.user);
+
+        if (!result.valid) {
+          return res.status(403).json({
+            success: false,
+            message: result.message
+          });
+        }
+      }
+    }
 
     // Update permitted fields
     if (type !== undefined) activity.type = type;
@@ -206,6 +347,18 @@ const updateActivity = async (req, res) => {
     }
     if (activityDate !== undefined) {
       activity.activityDate = activityDate;
+    }
+    // Update linked CRM records
+    if (relatedLead !== undefined) {
+      activity.relatedLead = relatedLead || null;
+    }
+
+    if (relatedContact !== undefined) {
+      activity.relatedContact = relatedContact || null;
+    }
+
+    if (relatedCompany !== undefined) {
+      activity.relatedCompany = relatedCompany || null;
     }
 
     await activity.save();

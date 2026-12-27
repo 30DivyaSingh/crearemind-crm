@@ -35,11 +35,30 @@ const activitySchema = new mongoose.Schema(
       type: Date,
       required: true,
       default: Date.now
-    }
+    },
+    // Optional CRM record linked to this activity
+    relatedLead: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Lead",
+      default: null
+    },
+
+    relatedContact: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Contact",
+      default: null
+    },
+
+    relatedCompany: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      default: null
+    },
   },
   {
     timestamps: true
   }
+
 );
 
 // Index for chronological timeline

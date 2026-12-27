@@ -454,7 +454,7 @@ const deleteTask = async (req, res) => {
     });
 
   } catch (error) {
-    onsole.error("Delete task error:", error);
+    console.error("Delete task error:", error);
     res.status(500).json({
       success: false,
       message: "Server error while deleting task."

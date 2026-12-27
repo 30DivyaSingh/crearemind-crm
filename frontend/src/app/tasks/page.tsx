@@ -3,12 +3,12 @@
 
 import { useState } from "react";
 
-type TaskStatus = "pending" | "in-progress" | "completed";
+type TaskStatus = "pending" | "in-progress" | "completed" | "cancelled";
 type TaskPriority = "low" | "medium" | "high";
 type ActivityType = "call" | "meeting" | "email" | "note";
 
 type Activity = {
-  id: number;
+  _id: string;
   type: ActivityType;
   title: string;
   description: string;
@@ -16,18 +16,19 @@ type Activity = {
 };
 
 type Task = {
-  id: number;
+  _id: string;
   title: string;
   description: string;
-  assignedTo: string;
+  assignedTo: string | { _id: string; name: string };
   dueDate: string;
+  reminderAt?: string | null;
   priority: TaskPriority;
   status: TaskStatus;
 };
 
 const initialTasks: Task[] = [
   {
-    id: 1,
+    _id: "1",
     title: "Follow up with new customer",
     description: "Contact the customer regarding their enquiry.",
     assignedTo: "Sales Representative",
@@ -36,7 +37,7 @@ const initialTasks: Task[] = [
     status: "pending",
   },
   {
-    id: 2,
+    _id: "2",
     title: "Prepare sales proposal",
     description: "Prepare and review the quotation.",
     assignedTo: "Sales Representative",
@@ -45,7 +46,7 @@ const initialTasks: Task[] = [
     status: "in-progress",
   },
   {
-    id: 3,
+    _id: "3",
     title: "Update customer information",
     description: "Verify and update customer details.",
     assignedTo: "Sales Representative",
@@ -56,21 +57,21 @@ const initialTasks: Task[] = [
 ];
 const initialActivities: Activity[] = [
   {
-    id: 1,
+    _id: "1",
     type: "call",
     title: "Customer Follow-up Call",
     description: "Discussed the customer's requirements and pricing.",
     activityDate: "2026-12-23T10:30:00",
   },
   {
-    id: 2,
+    _id: "2",
     type: "meeting",
     title: "Client Business Meeting",
     description: "Discussed the proposal and next steps.",
     activityDate: "2026-12-23T12:00:00",
   },
   {
-    id: 3,
+    _id: "3",
     type: "email",
     title: "Proposal Sent",
     description: "Sent the updated business proposal to the client.",
@@ -119,7 +120,7 @@ export default function TasksPage() {
     event.preventDefault();
 
     const newTask: Task = {
-      id: Date.now(),
+      _id: Date.now().toString(),
       title: title.trim(),
       description: description.trim(),
       assignedTo: "You",
@@ -136,10 +137,10 @@ export default function TasksPage() {
     setShowForm(false);
   }
 
-  function completeTask(id: number) {
+  function completeTask(id: string) {
     setTasks((current) =>
       current.map((task) =>
-        task.id === id ? { ...task, status: "completed" } : task
+        task._id === id ? { ...task, status: "completed" } : task
       )
     );
   }
@@ -147,7 +148,7 @@ export default function TasksPage() {
     event.preventDefault();
 
     const newActivity: Activity = {
-        id: Date.now(),
+        _id: Date.now().toString(),
         type: activityType,
         title: activityTitle.trim(),
         description: activityDescription.trim(),
@@ -178,6 +179,7 @@ export default function TasksPage() {
     pending: "bg-slate-100 text-slate-700",
     "in-progress": "bg-blue-50 text-blue-700",
     completed: "bg-emerald-50 text-emerald-700",
+    cancelled: "bg-red-50 text-red-700",
   };
 
   return (
@@ -353,7 +355,7 @@ export default function TasksPage() {
           <div className="divide-y divide-slate-100">
             {filteredTasks.map((task) => (
               <article
-                key={task.id}
+                key={task._id}
                 className="flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0">
@@ -362,7 +364,7 @@ export default function TasksPage() {
                     {task.description}
                   </p>
                   <p className="mt-2 text-xs text-slate-400">
-                    Assigned to: {task.assignedTo} · Due: {task.dueDate}
+                    Assigned to: {typeof task.assignedTo === "string" ? task.assignedTo : task.assignedTo.name} · Due: {task.dueDate}
                   </p>
                 </div>
 
@@ -375,7 +377,7 @@ export default function TasksPage() {
                   </span>
                   {task.status !== "completed" && (
                     <button
-                      onClick={() => completeTask(task.id)}
+                      onClick={() => completeTask(task._id)}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50"
                     >
                       Complete
@@ -476,7 +478,7 @@ export default function TasksPage() {
 
             <div className="divide-y divide-slate-100">
                 {activities.map((activity) => (
-                <article key={activity.id} className="flex gap-4 p-6">
+                <article key={activity._id} className="flex gap-4 p-6">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-50 font-bold text-indigo-700">
                     {activity.type.charAt(0).toUpperCase()}
                     </div>
