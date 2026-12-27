@@ -5,23 +5,37 @@ const Contact = require("../models/Contact");
 const Company = require("../models/Company");
 // Validate that the user can access a linked CRM record
 const validateRelatedRecord = async (Model, recordId, user) => {
-  if (!recordId) return { valid: true, record: null };
+  if (!recordId) {
+    return { valid: true, record: null };
+  }
 
   if (!mongoose.Types.ObjectId.isValid(recordId)) {
-    return { valid: false, message: "Invalid linked record ID." };
+    return {
+      valid: false,
+      statusCode: 400,
+      message: "Invalid linked record ID."
+    };
   }
 
   const record = await Model.findById(recordId);
 
   if (!record || record.isArchived) {
-    return { valid: false, message: "Linked CRM record not found." };
+    return {
+      valid: false,
+      statusCode: 404,
+      message: "Linked CRM record not found."
+    };
   }
 
   const isOwner = record.owner?.toString() === user.userId.toString();
   const isManager = user.role === "manager";
 
   if (!isOwner && !isManager) {
-    return { valid: false, message: "You are not authorized to link this CRM record." };
+    return {
+      valid: false,
+      statusCode: 403,
+      message: "You are not authorized to link this CRM record."
+    };
   }
 
   return { valid: true, record };
@@ -108,7 +122,7 @@ const createActivity = async (req, res) => {
       const result = await validateRelatedRecord(Lead, relatedLead, req.user);
 
       if (!result.valid) {
-        return res.status(403).json({
+        return res.status(result.statusCode).json({
           success: false,
           message: result.message
         });
@@ -120,7 +134,7 @@ const createActivity = async (req, res) => {
       const result = await validateRelatedRecord(Contact, relatedContact, req.user);
 
       if (!result.valid) {
-        return res.status(403).json({
+        return res.status(result.statusCode).json({
           success: false,
           message: result.message
         });
@@ -132,7 +146,7 @@ const createActivity = async (req, res) => {
       const result = await validateRelatedRecord(Company, relatedCompany, req.user);
 
       if (!result.valid) {
-        return res.status(403).json({
+        return res.status(result.statusCode).json({
           success: false,
           message: result.message
         });
@@ -331,7 +345,7 @@ const updateActivity = async (req, res) => {
         const result = await validateRelatedRecord(Model, req.body[field], req.user);
 
         if (!result.valid) {
-          return res.status(403).json({
+          return res.status(result.statusCode).json({
             success: false,
             message: result.message
           });

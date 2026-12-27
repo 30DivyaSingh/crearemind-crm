@@ -1,4 +1,4 @@
-
+﻿
 "use client";
 
 import { useEffect, useState } from "react";
@@ -36,6 +36,8 @@ type Task = {
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [upcomingReminders, setUpcomingReminders] = useState<Task[]>([]);
+  const [overdueTasks, setOverdueTasks] = useState<Task[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -51,6 +53,10 @@ export default function TasksPage() {
   const [dueDate, setDueDate] = useState("");
   const [reminderAt, setReminderAt] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [teamMembers, setTeamMembers] = useState<User[]>([]);
+  const [selectedAssignee, setSelectedAssignee] = useState("");
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editAssignee, setEditAssignee] = useState("");
   useEffect(() => {
     async function loadPageData() {
       try {
@@ -64,20 +70,31 @@ export default function TasksPage() {
           return;
         }
 
-        const [userResponse, taskResponse, activityResponse] =
-          await Promise.all([
-            getCurrentUser(token),
-            apiRequest<{ success: boolean; tasks: Task[] }>(
-              "/api/tasks",
-              {},
-              token
-            ),
-            apiRequest<{ success: boolean; activities: Activity[] }>(
-              "/api/activities",
-              {},
-              token
-            ),
-          ]);
+        const [
+          userResponse,
+          taskResponse,
+          activityResponse,
+          reminderResponse,
+          overdueResponse,
+        ] = await Promise.all([
+          getCurrentUser(token),
+          apiRequest<{ success: boolean; tasks: Task[] }>("/api/tasks", {}, token),
+          apiRequest<{ success: boolean; activities: Activity[] }>(
+            "/api/activities",
+            {},
+            token
+          ),
+          apiRequest<{ success: boolean; tasks: Task[] }>(
+            "/api/tasks/reminders",
+            {},
+            token
+          ),
+          apiRequest<{ success: boolean; tasks: Task[] }>(
+            "/api/tasks/overdue",
+            {},
+            token
+          ),
+        ]);
 
         const authenticatedUser = userResponse.user as User & {
           userId?: string;
@@ -87,8 +104,27 @@ export default function TasksPage() {
           ...authenticatedUser,
           id: authenticatedUser.userId || authenticatedUser.id,
         });
+        if (authenticatedUser.role === "manager") {
+          const teamResponse = await apiRequest<{
+            success: boolean;
+            users: (User & { _id: string })[];
+          }>("/api/users/active", {}, token);
+
+          const members = teamResponse.users.map((member) => ({
+            ...member,
+            id: member._id,
+          }));
+
+          setTeamMembers(members);
+
+          if (members.length > 0) {
+            setSelectedAssignee(members[0].id);
+          }
+        }
         setTasks(taskResponse.tasks);
         setActivities(activityResponse.activities);
+        setUpcomingReminders(reminderResponse.tasks);
+        setOverdueTasks(overdueResponse.tasks);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Unable to load page data."
@@ -112,20 +148,9 @@ export default function TasksPage() {
     progress: tasks.filter((task) => task.status === "in-progress").length,
     completed: tasks.filter((task) => task.status === "completed").length,
   };
-  const upcomingReminders = tasks.filter(
-    (task) =>
-      task.reminderAt &&
-      task.status !== "completed" &&
-      task.status !== "cancelled" &&
-      new Date(task.reminderAt) >= new Date()
-  );
 
-    const overdueTasks = tasks.filter(
-      (task) =>
-        new Date(task.dueDate) < new Date(new Date().toDateString()) &&
-        task.status !== "completed" &&
-        task.status !== "cancelled"
-    );
+
+
 
   async function addTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -145,7 +170,10 @@ export default function TasksPage() {
           body: JSON.stringify({
             title: title.trim(),
             description: description.trim(),
-            assignedTo: currentUser.id,
+            assignedTo:
+              currentUser.role === "manager"
+                ? selectedAssignee
+                : currentUser.id,
             dueDate,
             reminderAt: reminderAt ? new Date(reminderAt).toISOString() : null,
             priority,
@@ -193,6 +221,51 @@ export default function TasksPage() {
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update task.");
+    }
+  }
+  function startEditingTask(task: Task) {
+    setEditingTaskId(task._id);
+
+    const assignedUserId =
+      typeof task.assignedTo === "string"
+        ? task.assignedTo
+        : task.assignedTo._id;
+
+    setEditAssignee(assignedUserId);
+  }
+  async function saveTaskAssignment(taskId: string) {
+    try {
+      const token = getToken();
+
+      if (!token || !editAssignee) {
+        setError("Please select a team member.");
+        return;
+      }
+
+      const response = await apiRequest<{ success: boolean; task: Task }>(
+        `/api/tasks/${taskId}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            assignedTo: editAssignee,
+          }),
+        },
+        token
+      );
+
+      setTasks((previousTasks) =>
+        previousTasks.map((task) =>
+          task._id === taskId ? response.task : task
+        )
+      );
+
+      setEditingTaskId(null);
+      setEditAssignee("");
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to reassign task."
+      );
     }
   }
   async function updateTaskStatus(id: string, status: TaskStatus) {
@@ -446,7 +519,7 @@ export default function TasksPage() {
                 {upcomingReminders.length}
                 </p>
                 <p className="mt-1 text-sm text-blue-700">
-                Tasks due today or later
+                Tasks with upcoming reminder dates
                 </p>
             </div>
 
@@ -495,6 +568,28 @@ export default function TasksPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
+                {currentUser?.role === "manager" && (
+                  <div>
+                    <label className="mb-2 block text-sm font-medium">
+                      Assign Task To
+                    </label>
+
+                    <select
+                      required
+                      value={selectedAssignee}
+                      onChange={(event) => setSelectedAssignee(event.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-4 py-3"
+                    >
+                      <option value="">Select a team member</option>
+
+                      {teamMembers.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {member.name} ({member.email})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="mb-2 block text-sm font-medium">
                     Due Date
@@ -554,7 +649,7 @@ export default function TasksPage() {
               </div>
             </form>
           </section>
-          
+
         )}
 
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -592,7 +687,7 @@ export default function TasksPage() {
                   <p className="mt-2 text-xs text-slate-400">
                     Assigned to: {typeof task.assignedTo === "string" ? task.assignedTo : task.assignedTo.name} · Due: {task.dueDate}
                   </p>
-                 
+
                   {task.reminderAt && (
                     <p className="mt-2 text-xs font-medium text-blue-600">
                       Reminder: {new Date(task.reminderAt).toLocaleString()}
@@ -601,6 +696,43 @@ export default function TasksPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {currentUser?.role === "manager" && (
+                    <button
+                      onClick={() => startEditingTask(task)}
+                      className="rounded-lg border border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                    >
+                      Edit Assignment
+                    </button>
+                  )}
+                  {editingTaskId === task._id && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={editAssignee}
+                        onChange={(event) => setEditAssignee(event.target.value)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        {teamMembers.map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {member.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        onClick={() => saveTaskAssignment(task._id)}
+                        className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"
+                      >
+                        Save
+                      </button>
+
+                      <button
+                        onClick={() => setEditingTaskId(null)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${priorityStyles[task.priority]}`}>
                     {task.priority}
                   </span>
@@ -623,7 +755,7 @@ export default function TasksPage() {
                     >
                       Complete
                     </button>
-                    
+
 
                  )}
                  <button

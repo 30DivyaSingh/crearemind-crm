@@ -18,6 +18,7 @@ const leadRoutes = require("./routes/leadRoutes");
 const connectDB = require("./config/db");
 const taskRoutes = require("./routes/taskRoutes");
 const activityRoutes = require("./routes/activityRoutes");
+const userRoutes = require("./routes/userRoutes");
 
 const app = express();
 
@@ -41,6 +42,7 @@ app.use(express.json());
 // Member 4 - Task and Activity APIs
 app.use("/api/tasks", taskRoutes);
 app.use("/api/activities", activityRoutes);
+app.use("/api/users", userRoutes);
 
 // Health check API
 app.get("/api/health", (req, res) => {

@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+﻿const mongoose = require("mongoose");
 const Task = require("../models/Task");
 const User = require("../models/User");
 
@@ -16,12 +16,18 @@ const createTask = async (req, res) => {
       priority
     } = req.body;
 
+
+
+    const isManager = req.user.role === "manager";
+    const finalAssignedTo = isManager ? assignedTo : req.user.userId;
+
     // Validate required fields
     if (
     !title ||
     typeof title !== "string" ||
     !title.trim() ||
-    !assignedTo ||
+    (!isManager && !req.user.userId) ||
+    (isManager && !assignedTo) ||
     !dueDate
     ) {
     return res.status(400).json({
@@ -50,19 +56,33 @@ const createTask = async (req, res) => {
     }
 
     // Validate due date
-    if (isNaN(Date.parse(dueDate))) {
-    return res.status(400).json({
+    const parsedDueDate = new Date(dueDate);
+
+    if (
+      !Number.isFinite(parsedDueDate.getTime()) ||
+      typeof dueDate !== "string" ||
+      !dueDate.trim()
+    ) {
+      return res.status(400).json({
         success: false,
         message: "Please provide a valid due date."
-    });
+      });
     }
 
     // Validate reminder date
-    if (reminderAt && isNaN(Date.parse(reminderAt))) {
-    return res.status(400).json({
-        success: false,
-        message: "Please provide a valid reminder date."
-    });
+    if (reminderAt !== undefined && reminderAt !== null && reminderAt !== "") {
+      const parsedReminderAt = new Date(reminderAt);
+
+      if (
+        typeof reminderAt !== "string" ||
+        !reminderAt.trim() ||
+        !Number.isFinite(parsedReminderAt.getTime())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid reminder date."
+        });
+      }
     }
 
     // Reminder should not be later than the due date
@@ -96,7 +116,7 @@ const createTask = async (req, res) => {
       title: title.trim(),
       description: description ? description.trim() : "",
       createdBy: req.user.userId,
-      assignedTo,
+      assignedTo: finalAssignedTo,
       dueDate,
       reminderAt: reminderAt || null,
       priority: priority || "medium"
@@ -278,6 +298,9 @@ const updateTask = async (req, res) => {
       status,
       priority
     } = req.body;
+    const finalAssignedTo = assignedTo !== undefined
+      ? assignedTo
+      : task.assignedTo;
 
     // Validate title
     if (title !== undefined &&
@@ -322,39 +345,58 @@ const updateTask = async (req, res) => {
     }
 
     // Validate due date
-    if (dueDate !== undefined && isNaN(Date.parse(dueDate))) {
-    return res.status(400).json({
-        success: false,
-        message: "Please provide a valid due date."
-    });
+    if (dueDate !== undefined) {
+      const parsedDueDate = new Date(dueDate);
+
+      if (
+        typeof dueDate !== "string" ||
+        !dueDate.trim() ||
+        !Number.isFinite(parsedDueDate.getTime())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid due date."
+        });
+      }
     }
 
     // Validate reminder date
-    if (reminderAt !== undefined && reminderAt !== null &&
-        isNaN(Date.parse(reminderAt))) {
-    return res.status(400).json({
-        success: false,
-        message: "Please provide a valid reminder date."
-    });
+    if (reminderAt !== undefined && reminderAt !== null && reminderAt !== "") {
+      const parsedReminderAt = new Date(reminderAt);
+
+      if (
+        typeof reminderAt !== "string" ||
+        !reminderAt.trim() ||
+        !Number.isFinite(parsedReminderAt.getTime())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid reminder date."
+        });
+      }
     }
 
-    // Only the manager or creator can reassign a task
-    if (assignedTo && !isManager && !isCreator) {
+    // Only managers can assign tasks to other users
+    if (
+      assignedTo !== undefined &&
+      !isManager &&
+      String(assignedTo) !== String(req.user.userId)
+    ) {
       return res.status(403).json({
         success: false,
-        message: "Only the manager or task creator can reassign tasks."
+        message: "Sales representatives can only assign tasks to themselves."
       });
     }
 
     // Verify new assigned user
     if (assignedTo) {
-        if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
+        if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid assigned user ID."
             });
         }
-        const assignedUser = await User.findById(assignedTo);
+        const assignedUser = await User.findById(finalAssignedTo);
 
       if (!assignedUser || !assignedUser.isActive) {
         return res.status(404).json({
