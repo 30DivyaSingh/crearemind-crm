@@ -79,7 +79,14 @@ export default function TasksPage() {
             ),
           ]);
 
-        setCurrentUser(userResponse.user);
+        const authenticatedUser = userResponse.user as User & {
+          userId?: string;
+        };
+
+        setCurrentUser({
+          ...authenticatedUser,
+          id: authenticatedUser.userId || authenticatedUser.id,
+        });
         setTasks(taskResponse.tasks);
         setActivities(activityResponse.activities);
       } catch (err) {
@@ -188,7 +195,138 @@ export default function TasksPage() {
       setError(err instanceof Error ? err.message : "Unable to update task.");
     }
   }
-  async function addActivity(event: React.FormEvent<HTMLFormElement>) {
+  async function updateTaskStatus(id: string, status: TaskStatus) {
+    try {
+      const token = getToken();
+
+      if (!token) {
+        setError("Please log in again.");
+        return;
+      }
+
+      const response = await apiRequest<{ success: boolean; task: Task }>(
+        `/api/tasks/${id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ status }),
+        },
+        token
+      );
+
+      setTasks((previousTasks) =>
+        previousTasks.map((task) =>
+          task._id === id ? response.task : task
+        )
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update task status.");
+    }
+  }
+  async function deleteTask(id: string) {
+    const confirmed = window.confirm("Are you sure you want to delete this task?");
+
+    if (!confirmed) return;
+
+    try {
+      const token = getToken();
+
+      if (!token) {
+        setError("Please log in again.");
+        return;
+      }
+
+      await apiRequest(
+        `/api/tasks/${id}`,
+        { method: "DELETE" },
+        token
+      );
+
+      setTasks((previousTasks) =>
+        previousTasks.filter((task) => task._id !== id)
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete task.");
+    }
+  }
+  async function deleteActivity(id: string) {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this activity?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const token = getToken();
+
+      if (!token) {
+        setError("Please log in again.");
+        return;
+      }
+
+      await apiRequest(
+        `/api/activities/${id}`,
+        { method: "DELETE" },
+        token
+      );
+
+      setActivities((previousActivities) =>
+        previousActivities.filter((activity) => activity._id !== id)
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to delete activity."
+      );
+    }
+  }
+  async function editActivity(activity: Activity) {
+    const newTitle = window.prompt("Edit activity title:", activity.title);
+
+    if (newTitle === null || !newTitle.trim()) return;
+
+    const newDescription = window.prompt(
+      "Edit activity description:",
+      activity.description
+    );
+
+    if (newDescription === null) return;
+
+    try {
+      const token = getToken();
+
+      if (!token) {
+        setError("Please log in again.");
+        return;
+      }
+
+      const response = await apiRequest<{
+        success: boolean;
+        activity: Activity;
+      }>(
+        `/api/activities/${activity._id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            title: newTitle.trim(),
+            description: newDescription.trim(),
+          }),
+        },
+        token
+      );
+
+      setActivities((previousActivities) =>
+        previousActivities.map((item) =>
+          item._id === activity._id ? response.activity : item
+        )
+      );
+
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to edit activity."
+      );
+    }
+  }
+      async function addActivity(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     try {
@@ -454,6 +592,7 @@ export default function TasksPage() {
                   <p className="mt-2 text-xs text-slate-400">
                     Assigned to: {typeof task.assignedTo === "string" ? task.assignedTo : task.assignedTo.name} · Due: {task.dueDate}
                   </p>
+                 
                   {task.reminderAt && (
                     <p className="mt-2 text-xs font-medium text-blue-600">
                       Reminder: {new Date(task.reminderAt).toLocaleString()}
@@ -465,9 +604,18 @@ export default function TasksPage() {
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${priorityStyles[task.priority]}`}>
                     {task.priority}
                   </span>
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[task.status]}`}>
-                    {task.status}
-                  </span>
+                  <select
+                    value={task.status}
+                    onChange={(e) =>
+                      updateTaskStatus(task._id, e.target.value as TaskStatus)
+                    }
+                    className={`rounded-lg px-3 py-1 text-xs font-semibold ${statusStyles[task.status]}`}
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="in-progress">In Progress</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
                   {task.status !== "completed" && (
                     <button
                       onClick={() => completeTask(task._id)}
@@ -475,7 +623,15 @@ export default function TasksPage() {
                     >
                       Complete
                     </button>
-                  )}
+                    
+
+                 )}
+                 <button
+                    onClick={() => deleteTask(task._id)}
+                    className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                  >
+                    Delete
+                  </button>
                 </div>
               </article>
             ))}
@@ -591,6 +747,20 @@ export default function TasksPage() {
                     <p className="mt-2 text-xs text-slate-400">
                         {new Date(activity.activityDate).toISOString().replace("T", " ").slice(0, 16)}
                     </p>
+                    <div className="mt-3">
+                      <button
+                        onClick={() => editActivity(activity)}
+                        className="rounded-lg border border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deleteActivity(activity._id)}
+                        className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
                     </div>
                 </article>
                 ))}
