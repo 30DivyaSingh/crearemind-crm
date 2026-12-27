@@ -1,5 +1,6 @@
 "use client";
 
+import { getToken as readToken } from "@/services/session";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -17,7 +18,7 @@ const fields = [
 
 type Company = Partial<Record<(typeof fields)[number]["name"], string>>;
 
-const getToken = () => localStorage.getItem("token") ?? undefined;
+const getToken = () => readToken() ?? undefined;
 
 export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();

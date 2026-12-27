@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "@/services/api";
+import { getToken as readToken } from "@/services/session";
 
 type Company = { _id: string; name: string };
 type Duplicate = { _id: string; name: string; email?: string; phone?: string };
@@ -15,8 +16,7 @@ const fields = [
   { name: "jobTitle", label: "Job title", type: "text" },
 ];
 
-// Temporary: switch to the shared helper once the login is merged
-const getToken = () => localStorage.getItem("token") ?? undefined;
+const getToken = () => readToken() ?? undefined;
 
 export default function NewContactPage() {
   const router = useRouter();

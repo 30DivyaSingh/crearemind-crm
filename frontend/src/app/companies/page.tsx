@@ -1,5 +1,6 @@
 "use client";
 
+import { getToken } from "@/services/session";
 import { useEffect, useState } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
@@ -22,8 +23,7 @@ export default function CompaniesPage() {
   useEffect(() => {
     async function load() {
       try {
-        // Temporary: the team has no login page yet
-        const token = localStorage.getItem("token") ?? undefined;
+       const token = getToken() ?? undefined;
         const result = await apiRequest<{ data: Company[] }>("/api/companies", {}, token);
         setCompanies(result.data);
       } catch (err) {

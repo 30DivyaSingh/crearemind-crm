@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
+import { getToken } from "@/services/session";
 
 type Contact = {
   _id: string;
@@ -26,8 +27,7 @@ export default function ContactsPage() {
   useEffect(() => {
     async function load() {
       try {
-        // Temporary: switch to getToken() once the shared login is merged
-        const token = localStorage.getItem("token") ?? undefined;
+        const token = getToken() ?? undefined;
         const [contactResult, companyResult] = await Promise.all([
           apiRequest<{ data: Contact[] }>("/api/contacts", {}, token),
           apiRequest<{ data: Company[] }>("/api/companies", {}, token),
