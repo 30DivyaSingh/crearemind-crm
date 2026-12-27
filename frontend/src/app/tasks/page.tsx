@@ -1,7 +1,10 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiRequest } from "@/services/api";
+import { getToken } from "@/services/session";
+import { getCurrentUser, type User } from "@/services/auth";
 
 type TaskStatus = "pending" | "in-progress" | "completed" | "cancelled";
 type TaskPriority = "low" | "medium" | "high";
@@ -13,75 +16,30 @@ type Activity = {
   title: string;
   description: string;
   activityDate: string;
+  createdBy?: string | { _id: string; name: string; email: string };
 };
 
 type Task = {
   _id: string;
   title: string;
   description: string;
-  assignedTo: string | { _id: string; name: string };
+  createdBy?: string | { _id: string; name: string; email: string };
+  assignedTo: string | { _id: string; name: string; email: string };
   dueDate: string;
   reminderAt?: string | null;
   priority: TaskPriority;
   status: TaskStatus;
 };
 
-const initialTasks: Task[] = [
-  {
-    _id: "1",
-    title: "Follow up with new customer",
-    description: "Contact the customer regarding their enquiry.",
-    assignedTo: "Sales Representative",
-    dueDate: "2026-12-26",
-    priority: "high",
-    status: "pending",
-  },
-  {
-    _id: "2",
-    title: "Prepare sales proposal",
-    description: "Prepare and review the quotation.",
-    assignedTo: "Sales Representative",
-    dueDate: "2026-12-27",
-    priority: "medium",
-    status: "in-progress",
-  },
-  {
-    _id: "3",
-    title: "Update customer information",
-    description: "Verify and update customer details.",
-    assignedTo: "Sales Representative",
-    dueDate: "2026-12-29",
-    priority: "low",
-    status: "completed",
-  },
-];
-const initialActivities: Activity[] = [
-  {
-    _id: "1",
-    type: "call",
-    title: "Customer Follow-up Call",
-    description: "Discussed the customer's requirements and pricing.",
-    activityDate: "2026-12-23T10:30:00",
-  },
-  {
-    _id: "2",
-    type: "meeting",
-    title: "Client Business Meeting",
-    description: "Discussed the proposal and next steps.",
-    activityDate: "2026-12-23T12:00:00",
-  },
-  {
-    _id: "3",
-    type: "email",
-    title: "Proposal Sent",
-    description: "Sent the updated business proposal to the client.",
-    activityDate: "2026-12-23T14:00:00",
-  },
-];
+
+
 
 export default function TasksPage() {
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
-  const [activities, setActivities] = useState<Activity[]>(initialActivities);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [activities, setActivities] = useState<Activity[]>([]);
   const [showActivityForm, setShowActivityForm] = useState(false);
   const [activityType, setActivityType] = useState<ActivityType>("call");
   const [activityTitle, setActivityTitle] = useState("");
@@ -91,7 +49,50 @@ export default function TasksPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [reminderAt, setReminderAt] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  useEffect(() => {
+    async function loadPageData() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const token = getToken();
+
+        if (!token) {
+          setError("Please log in to view your tasks.");
+          return;
+        }
+
+        const [userResponse, taskResponse, activityResponse] =
+          await Promise.all([
+            getCurrentUser(token),
+            apiRequest<{ success: boolean; tasks: Task[] }>(
+              "/api/tasks",
+              {},
+              token
+            ),
+            apiRequest<{ success: boolean; activities: Activity[] }>(
+              "/api/activities",
+              {},
+              token
+            ),
+          ]);
+
+        setCurrentUser(userResponse.user);
+        setTasks(taskResponse.tasks);
+        setActivities(activityResponse.activities);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load page data."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadPageData();
+  }, []);
 
   const filteredTasks = tasks.filter((task) => {
     if (filter === "all") return true;
@@ -106,67 +107,132 @@ export default function TasksPage() {
   };
   const upcomingReminders = tasks.filter(
     (task) =>
-        task.status !== "completed" &&
-        new Date(task.dueDate + "T00:00:00") >= new Date(new Date().toDateString())
-    );
+      task.reminderAt &&
+      task.status !== "completed" &&
+      task.status !== "cancelled" &&
+      new Date(task.reminderAt) >= new Date()
+  );
 
     const overdueTasks = tasks.filter(
-    (task) =>
+      (task) =>
+        new Date(task.dueDate) < new Date(new Date().toDateString()) &&
         task.status !== "completed" &&
-        new Date(task.dueDate + "T00:00:00") < new Date(new Date().toDateString())
+        task.status !== "cancelled"
     );
 
-  function addTask(event: React.FormEvent<HTMLFormElement>) {
+  async function addTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const newTask: Task = {
-      _id: Date.now().toString(),
-      title: title.trim(),
-      description: description.trim(),
-      assignedTo: "You",
-      dueDate,
-      priority,
-      status: "pending",
-    };
+    try {
+      const token = getToken();
 
-    setTasks((current) => [newTask, ...current]);
-    setTitle("");
-    setDescription("");
-    setDueDate("");
-    setPriority("medium");
-    setShowForm(false);
+      if (!token || !currentUser) {
+        setError("Please log in before creating a task.");
+        return;
+      }
+
+      const response = await apiRequest<{ success: boolean; task: Task }>(
+        "/api/tasks",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            title: title.trim(),
+            description: description.trim(),
+            assignedTo: currentUser.id,
+            dueDate,
+            reminderAt: reminderAt ? new Date(reminderAt).toISOString() : null,
+            priority,
+          }),
+        },
+        token
+      );
+
+      setTasks((current) => [response.task, ...current]);
+
+      setTitle("");
+      setDescription("");
+      setDueDate("");
+      setReminderAt("");
+      setPriority("medium");
+      setShowForm(false);
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create task.");
+    }
   }
 
-  function completeTask(id: string) {
-    setTasks((current) =>
-      current.map((task) =>
-        task._id === id ? { ...task, status: "completed" } : task
-      )
-    );
+  async function completeTask(id: string) {
+    try {
+      const token = getToken();
+
+      if (!token) {
+        setError("Please log in to update tasks.");
+        return;
+      }
+
+      const response = await apiRequest<{ success: boolean; task: Task }>(
+        `/api/tasks/${id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ status: "completed" }),
+        },
+        token
+      );
+
+      setTasks((current) =>
+        current.map((task) => (task._id === id ? response.task : task))
+      );
+
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update task.");
+    }
   }
-  function addActivity(event: React.FormEvent<HTMLFormElement>) {
+  async function addActivity(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const newActivity: Activity = {
-        _id: Date.now().toString(),
-        type: activityType,
-        title: activityTitle.trim(),
-        description: activityDescription.trim(),
-        activityDate: new Date().toISOString(),
-    };
+    try {
+      const token = getToken();
 
-    setActivities((current) =>
-        [newActivity, ...current].sort(
-        (a, b) =>
+      if (!token) {
+        setError("Please log in before adding an activity.");
+        return;
+      }
+
+      const response = await apiRequest<{
+        success: boolean;
+        activity: Activity;
+      }>(
+        "/api/activities",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            type: activityType,
+            title: activityTitle.trim(),
+            description: activityDescription.trim(),
+          }),
+        },
+        token
+      );
+
+      setActivities((current) =>
+        [response.activity, ...current].sort(
+          (a, b) =>
             new Date(b.activityDate).getTime() -
             new Date(a.activityDate).getTime()
         )
-    );
+      );
 
-    setActivityTitle("");
-    setActivityDescription("");
-    setActivityType("call");
-    setShowActivityForm(false);
+      setActivityTitle("");
+      setActivityDescription("");
+      setActivityType("call");
+      setShowActivityForm(false);
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to add activity."
+      );
+    }
   }
 
   const priorityStyles = {
@@ -185,6 +251,17 @@ export default function TasksPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-5 py-8 text-slate-900 md:px-10">
       <div className="mx-auto max-w-7xl space-y-8">
+        {loading && (
+          <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-700">
+            Loading tasks and activities...
+          </p>
+        )}
+
+        {error && (
+          <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </p>
+        )}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <p className="text-sm font-medium text-indigo-600">
@@ -310,6 +387,17 @@ export default function TasksPage() {
                   </select>
                 </div>
               </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium">
+                  Reminder Date & Time
+                </label>
+                <input
+                  type="datetime-local"
+                  value={reminderAt}
+                  onChange={(event) => setReminderAt(event.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3"
+                />
+              </div>
 
               <div className="flex flex-wrap gap-3 pt-2">
                 <button
@@ -366,6 +454,11 @@ export default function TasksPage() {
                   <p className="mt-2 text-xs text-slate-400">
                     Assigned to: {typeof task.assignedTo === "string" ? task.assignedTo : task.assignedTo.name} · Due: {task.dueDate}
                   </p>
+                  {task.reminderAt && (
+                    <p className="mt-2 text-xs font-medium text-blue-600">
+                      Reminder: {new Date(task.reminderAt).toLocaleString()}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
