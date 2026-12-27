@@ -14,7 +14,7 @@ const leadSchema = new mongoose.Schema(
             lowercase: true,
             match: [/^\S+@\S+\.\S+$/, 'Enter a valid email']
         },
-        phone: { type: String, trim: true, maxlength: 20 },
+        phone: { type: String, trim: true, maxlength: 20, validate: [require('../utils/isValidPhone'), 'Enter a valid phone number (10 to 15 digits)'] },
         companyName: { type: String, trim: true, maxlength: 150 },
         source: { type: String, trim: true, maxlength: 50 },
         status: {
