@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
+import { getToken as readToken } from "@/services/session";
 
 const fields = [
   { name: "name", label: "Contact name", type: "text" },
@@ -16,8 +17,7 @@ const fields = [
 type Contact = Partial<Record<(typeof fields)[number]["name"] | "company", string>>;
 type Company = { _id: string; name: string };
 
-// Temporary: switch to the shared helper once the login is merged
-const getToken = () => localStorage.getItem("token") ?? undefined;
+const getToken = () => readToken() ?? undefined;
 
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
