@@ -20,11 +20,16 @@ Bar width = value divided by the largest value in that chart.
 Shows activity text and date.
 
 ## Data source
-Temporary sample data from services/sampleData.ts.
-Values are typed in by hand and are not calculated from real records.
+- Live from backend: Total Leads, Total Contacts, Total Companies,
+  Leads by Status.
+- Sample data: deals, sales value, tasks, the other three charts
+  and Recent Activities.
+
+## States
+Loading message, error message and Retry button for live data.
 
 ## Pending
-- Connect to backend APIs
-- Loading and error states
+- Deal and task APIs (Members 3 and 4)
 - Agree on "Won deal" and sales value definitions with Member 3
 - Reconcile Won deal totals with deal records
+- Test live counts with a real login
