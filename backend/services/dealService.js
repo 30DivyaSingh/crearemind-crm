@@ -7,7 +7,20 @@ const fail = (statusCode, message) =>
 
 const isId = (id) => mongoose.isValidObjectId(id);
 
-const createDeal = async (data, user, session = null) => {
+// Accepts a Date or a real calendar date like "2027-01-31"
+const isDate = (value) => {
+  if (value instanceof Date) return !Number.isNaN(value.getTime());
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return false;
+  const day = value.slice(0, 10);
+  const parsed = new Date(day);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(day);
+};
+
+const buildDeal = async (data, user, session = null) => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw fail(400, "Deal data is required");
+  }
+
   const { title, value, companyId, contactIds, primaryContactId, leadId,
     expectedCloseDate } = data;
 
@@ -25,6 +38,10 @@ const createDeal = async (data, user, session = null) => {
   const uniqueIds = [...new Set(contactIds.map(String))];
   if (!uniqueIds.includes(String(primaryContactId))) {
     throw fail(400, "Primary contact must be one of the deal contacts");
+  }
+
+  if (expectedCloseDate && !isDate(expectedCloseDate)) {
+    throw fail(400, "Expected close date is invalid");
   }
 
   // 2. Find the company. Its owner becomes the deal owner
@@ -87,6 +104,15 @@ const createDeal = async (data, user, session = null) => {
   }
 
   return deal;
+};
+
+const createDeal = async (data, user, session = null) => {
+  try {
+    return await buildDeal(data, user, session);
+  } catch (error) {
+    if (error.name === "CastError") throw fail(400, "Invalid value for " + error.path);
+    throw error;
+  }
 };
 
 module.exports = { createDeal };

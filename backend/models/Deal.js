@@ -26,6 +26,7 @@ const dealSchema = new Schema(
     companyId: { type: Schema.Types.ObjectId, ref: "Company", required: true },
     contactIds: {
       type: [{ type: Schema.Types.ObjectId, ref: "Contact" }],
+      required: true,
       validate: {
         validator: (ids) => ids.length > 0,
         message: "At least one contact is required"
