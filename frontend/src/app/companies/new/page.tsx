@@ -1,5 +1,6 @@
 "use client";
 
+import { getToken } from "@/services/session";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -27,7 +28,7 @@ export default function NewCompanyPage() {
     const data = Object.fromEntries(new FormData(event.currentTarget));
 
     try {
-      const token = localStorage.getItem("token") ?? undefined;
+      const token = getToken() ?? undefined;
       await apiRequest("/api/companies", { method: "POST", body: JSON.stringify(data) }, token);
       router.push("/companies");
     } catch (err) {
