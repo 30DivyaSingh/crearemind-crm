@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
+import { getToken } from "@/services/session";
 
 type Lead = {
   _id: string;
@@ -28,8 +29,7 @@ export default function LeadsPage() {
 
     async function load() {
       try {
-        // Temporary: switch to getToken() once the shared login is merged
-        const token = localStorage.getItem("token") ?? undefined;
+        const token = getToken() ?? undefined;
         const query = new URLSearchParams({ q: search.trim(), status });
         const result = await apiRequest<{ data: Lead[] }>(`/api/leads?${query}`, {}, token);
         if (outdated) return;

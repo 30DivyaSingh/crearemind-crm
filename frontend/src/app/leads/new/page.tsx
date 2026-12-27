@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { apiRequest } from "@/services/api";
+import { getToken } from "@/services/session";
 
 type Duplicate = { _id: string; name: string; email?: string; phone?: string };
 
@@ -29,8 +30,7 @@ export default function NewLeadPage() {
     const data = Object.fromEntries(new FormData(event.currentTarget));
 
     try {
-      // Temporary: switch to getToken() once the shared login is merged
-      const token = localStorage.getItem("token") ?? undefined;
+      const token = getToken() ?? undefined;
       const result = await apiRequest<{ duplicates: Duplicate[] }>(
         "/api/leads",
         { method: "POST", body: JSON.stringify(data) },
