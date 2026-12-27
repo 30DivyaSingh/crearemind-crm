@@ -27,30 +27,41 @@ const createDeal = async (data, user, session = null) => {
     throw fail(400, "Primary contact must be one of the deal contacts");
   }
 
-  // 2. Decide the owner (never taken from the frontend)
-  let owner = user.userId;
+  // 2. Find the company. Its owner becomes the deal owner
+  const company = await mongoose.model("Company").findById(companyId).session(session);
+  if (!company || company.isArchived) throw fail(404, "Company not found");
 
+  const owner = company.owner;
+  const isManager = user.role === "manager";
+
+  if (!isManager && String(owner) !== String(user.userId)) {
+    throw fail(403, "You are not allowed to use this company");
+  }
+
+  // Extra checks when the deal comes from a lead
   if (leadId) {
     if (!isId(leadId)) throw fail(400, "Invalid lead ID");
     const lead = await mongoose.model("Lead").findById(leadId).session(session);
     if (!lead || lead.isArchived) throw fail(404, "Lead not found");
-    if (user.role !== "manager" && String(lead.owner) !== String(user.userId)) {
+    if (!isManager && String(lead.owner) !== String(user.userId)) {
       throw fail(403, "You are not allowed to convert this lead");
     }
-    owner = lead.owner;
+    if (String(lead.owner) !== String(owner)) {
+      throw fail(400, "Lead and company must have the same owner");
+    }
   }
 
-  // 3. Check that the linked records exist and belong to the owner
-  const company = await mongoose.model("Company").findById(companyId).session(session);
-  if (!company || company.isArchived) throw fail(404, "Company not found");
-
+  // 3. Check the contacts: same owner and same company
   const contacts = await mongoose.model("Contact")
     .find({ _id: { $in: uniqueIds }, isArchived: { $ne: true } })
     .session(session);
   if (contacts.length !== uniqueIds.length) throw fail(404, "Contact not found");
 
-  if ([company, ...contacts].some((record) => String(record.owner) !== String(owner))) {
-    throw fail(400, "Company and contacts must belong to the deal owner");
+  if (contacts.some((contact) => String(contact.owner) !== String(owner))) {
+    throw fail(400, "Contacts must have the same owner as the company");
+  }
+  if (contacts.some((contact) => String(contact.company) !== String(companyId))) {
+    throw fail(400, "Every contact must belong to the selected company");
   }
 
   // 4. Save the deal
