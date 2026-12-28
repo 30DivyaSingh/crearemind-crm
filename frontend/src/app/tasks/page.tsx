@@ -42,6 +42,18 @@ function formatSafeDate(value?: string | null): string {
   return date.toLocaleString();
 }
 
+function formatDueDate(value?: string | null): string {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
+  }
+
+  return date.toLocaleDateString("en-IN");
+}
+
 
 
 export default function TasksPage() {
@@ -67,6 +79,19 @@ export default function TasksPage() {
   const [selectedAssignee, setSelectedAssignee] = useState("");
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editAssignee, setEditAssignee] = useState("");
+
+  function getAssignedUserName(assignedTo: Task["assignedTo"]): string {
+    if (typeof assignedTo !== "string") {
+      return assignedTo.name;
+    }
+
+    if (currentUser?.id === assignedTo) {
+      return currentUser.name;
+    }
+
+    const member = teamMembers.find((user) => user.id === assignedTo);
+    return member?.name || "Unknown user";
+  }
   useEffect(() => {
     async function loadPageData() {
       try {
@@ -225,7 +250,11 @@ export default function TasksPage() {
       );
 
       setTasks((current) =>
-        current.map((task) => (task._id === id ? response.task : task))
+        current.map((task) =>
+          task._id === id
+            ? { ...response.task, assignedTo: task.assignedTo }
+            : task
+        )
       );
 
       setError("");
@@ -298,7 +327,9 @@ export default function TasksPage() {
 
       setTasks((previousTasks) =>
         previousTasks.map((task) =>
-          task._id === id ? response.task : task
+          task._id === id
+            ? { ...response.task, assignedTo: task.assignedTo }
+            : task
         )
       );
     } catch (err) {
@@ -491,9 +522,6 @@ export default function TasksPage() {
         )}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="text-sm font-medium text-indigo-600">
-              CREAREMIND CRM / Member 4
-            </p>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Task Management
             </h1>
@@ -702,7 +730,7 @@ export default function TasksPage() {
                     {task.description}
                   </p>
                   <p className="mt-2 text-xs text-slate-400">
-                    Assigned to: {typeof task.assignedTo === "string" ? task.assignedTo : task.assignedTo.name} · Due: {task.dueDate}
+                    Assigned to: {getAssignedUserName(task.assignedTo)} · Due: {formatDueDate(task.dueDate)}
                   </p>
 
                   {task.reminderAt && (

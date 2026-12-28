@@ -1,6 +1,7 @@
+
 "use client";
 
-import { getToken as readToken } from "@/services/session";
+import { getToken as readToken, getUser } from "@/services/session";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -17,6 +18,7 @@ const fields = [
 ] as const;
 
 type Company = Partial<Record<(typeof fields)[number]["name"], string>>;
+
 type Activity = {
   _id: string;
   type: "call" | "meeting" | "email" | "note";
@@ -32,11 +34,15 @@ const getToken = () => readToken() ?? undefined;
 export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+
   const [company, setCompany] = useState<Company | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [currentUser, setCurrentUser] = useState<ReturnType<typeof getUser>>(null);
+
   const [showActivityForm, setShowActivityForm] = useState(false);
   const [activityType, setActivityType] = useState<Activity["type"]>("call");
   const [activityTitle, setActivityTitle] = useState("");
@@ -44,7 +50,14 @@ export default function CompanyDetailPage() {
   const [activityError, setActivityError] = useState("");
   const [activityBusy, setActivityBusy] = useState(false);
 
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
+  const [editActivityType, setEditActivityType] = useState<Activity["type"]>("call");
+  const [editActivityTitle, setEditActivityTitle] = useState("");
+  const [editActivityDescription, setEditActivityDescription] = useState("");
+
   useEffect(() => {
+    setCurrentUser(getUser());
+
     async function load() {
       try {
         const [companyResult, activityResult] = await Promise.all([
@@ -65,6 +78,7 @@ export default function CompanyDetailPage() {
         setError(err instanceof Error ? err.message : "Could not load the company.");
       }
     }
+
     load();
   }, [id]);
 
@@ -77,7 +91,11 @@ export default function CompanyDetailPage() {
     const data = Object.fromEntries(new FormData(event.currentTarget));
 
     try {
-      await apiRequest(`/api/companies/${id}`, { method: "PATCH", body: JSON.stringify(data) }, getToken());
+      await apiRequest(
+        `/api/companies/${id}`,
+        { method: "PATCH", body: JSON.stringify(data) },
+        getToken()
+      );
       setMessage("Changes saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the changes.");
@@ -85,6 +103,7 @@ export default function CompanyDetailPage() {
       setBusy(false);
     }
   }
+
   async function handleAddActivity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setActivityBusy(true);
@@ -126,8 +145,106 @@ export default function CompanyDetailPage() {
     }
   }
 
+  function startEditingActivity(activity: Activity) {
+    setEditingActivityId(activity._id);
+    setEditActivityType(activity.type);
+    setEditActivityTitle(activity.title);
+    setEditActivityDescription(activity.description || "");
+    setActivityError("");
+  }
+
+  function cancelEditingActivity() {
+    setEditingActivityId(null);
+    setActivityError("");
+  }
+
+  async function handleUpdateActivity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!editingActivityId) return;
+
+    setActivityBusy(true);
+    setActivityError("");
+
+    try {
+      const response = await apiRequest<{ activity: Activity }>(
+        `/api/activities/${editingActivityId}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            type: editActivityType,
+            title: editActivityTitle,
+            description: editActivityDescription,
+          }),
+        },
+        getToken()
+      );
+
+      setActivities((previous) =>
+        previous
+          .map((activity) =>
+            activity._id === editingActivityId ? response.activity : activity
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.activityDate).getTime() -
+              new Date(a.activityDate).getTime()
+          )
+      );
+
+      setEditingActivityId(null);
+    } catch (err) {
+      setActivityError(
+        err instanceof Error ? err.message : "Could not update the activity."
+      );
+    } finally {
+      setActivityBusy(false);
+    }
+  }
+
+  async function handleDeleteActivity(activityId: string) {
+    if (!window.confirm("Delete this activity? This action cannot be undone.")) {
+      return;
+    }
+
+    setActivityBusy(true);
+    setActivityError("");
+
+    try {
+      await apiRequest(
+        `/api/activities/${activityId}`,
+        { method: "DELETE" },
+        getToken()
+      );
+
+      setActivities((previous) =>
+        previous.filter((activity) => activity._id !== activityId)
+      );
+
+      if (editingActivityId === activityId) {
+        setEditingActivityId(null);
+      }
+    } catch (err) {
+      setActivityError(
+        err instanceof Error ? err.message : "Could not delete the activity."
+      );
+    } finally {
+      setActivityBusy(false);
+    }
+  }
+
+  function canManageActivity(activity: Activity) {
+    const creatorId =
+      typeof activity.createdBy === "string"
+        ? activity.createdBy
+        : activity.createdBy?._id;
+
+    return currentUser?.role === "manager" || creatorId === currentUser?.id;
+  }
+
   async function handleArchive() {
     if (!window.confirm("Archive this company?")) return;
+
     setBusy(true);
     setError("");
 
@@ -142,127 +259,247 @@ export default function CompanyDetailPage() {
 
   return (
     <div className="max-w-md p-6">
-      <Link href="/companies" className="underline">Back to companies</Link>
+      <Link href="/companies" className="underline">
+        Back to companies
+      </Link>
+
       <h2 className="my-4 text-2xl font-bold">Company Details</h2>
 
       {!company ? (
         <StateMessage message={error || "Loading company..."} />
       ) : (
         <>
-        <form onSubmit={handleSave} className="space-y-3">
-          {fields.map((field) => (
-            <label key={field.name} className="block">
-              {field.label}
-              <input
-                name={field.name}
-                type={field.type}
-                required={"required" in field}
-                defaultValue={company[field.name] ?? ""}
-                className="mt-1 w-full rounded border px-3 py-2"
-              />
-            </label>
-          ))}
+          <form onSubmit={handleSave} className="space-y-3">
+            {fields.map((field) => (
+              <label key={field.name} className="block">
+                {field.label}
+                <input
+                  name={field.name}
+                  type={field.type}
+                  required={"required" in field}
+                  defaultValue={company[field.name] ?? ""}
+                  className="mt-1 w-full rounded border px-3 py-2"
+                />
+              </label>
+            ))}
 
-          {error && <p role="alert" className="text-red-500">{error}</p>}
-          {message && <p role="status" className="text-green-500">{message}</p>}
+            {error && (
+              <p role="alert" className="text-red-500">
+                {error}
+              </p>
+            )}
 
-          <button type="submit" disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white">
-            Save changes
-          </button>
-          <button
-            type="button"
-            onClick={handleArchive}
-            disabled={busy}
-            className="ml-4 rounded bg-red-600 px-4 py-2 text-white"
-          >
-            Archive
-          </button>
-        </form>
-        <section className="mt-8 rounded-xl border p-5">
-          <div className="mb-5 flex items-center justify-between">
-            <h3 className="text-xl font-bold">Activity Timeline</h3>
+            {message && (
+              <p role="status" className="text-green-500">
+                {message}
+              </p>
+            )}
+
             <button
-              type="button"
-              onClick={() => {
-                setShowActivityForm(!showActivityForm);
-                setActivityError("");
-              }}
+              type="submit"
+              disabled={busy}
               className="rounded bg-blue-600 px-4 py-2 text-white"
             >
-              {showActivityForm ? "Cancel" : "Add Activity"}
+              Save changes
             </button>
-          </div>
 
-          {showActivityForm && (
-            <form onSubmit={handleAddActivity} className="mb-6 space-y-3">
-              <select
-                value={activityType}
-                onChange={(event) =>
-                  setActivityType(event.target.value as Activity["type"])
-                }
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900"
-              >
-                <option value="call" className="text-gray-900">Call</option>
-                <option value="meeting" className="text-gray-900">Meeting</option>
-                <option value="email" className="text-gray-900">Email</option>
-                <option value="note" className="text-gray-900">Note</option>
-              </select>
+            <button
+              type="button"
+              onClick={handleArchive}
+              disabled={busy}
+              className="ml-4 rounded bg-red-600 px-4 py-2 text-white"
+            >
+              Archive
+            </button>
+          </form>
 
-              <input
-                value={activityTitle}
-                onChange={(event) => setActivityTitle(event.target.value)}
-                placeholder="Activity title"
-                required
-                className="w-full rounded border px-3 py-2"
-              />
-
-              <textarea
-                value={activityDescription}
-                onChange={(event) => setActivityDescription(event.target.value)}
-                placeholder="Description (optional)"
-                rows={3}
-                className="w-full rounded border px-3 py-2"
-              />
-
-              {activityError && (
-                <p role="alert" className="text-red-500">{activityError}</p>
-              )}
+          <section className="mt-8 rounded-xl border p-5">
+            <div className="mb-5 flex items-center justify-between">
+              <h3 className="text-xl font-bold">Activity Timeline</h3>
 
               <button
-                type="submit"
-                disabled={activityBusy}
-                className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+                type="button"
+                onClick={() => {
+                  setShowActivityForm(!showActivityForm);
+                  setActivityError("");
+                }}
+                className="rounded bg-blue-600 px-4 py-2 text-white"
               >
-                {activityBusy ? "Saving..." : "Save Activity"}
+                {showActivityForm ? "Cancel" : "Add Activity"}
               </button>
-            </form>
-          )}
-
-          {activities.length === 0 ? (
-            <p className="text-gray-500">No activities recorded for this company yet.</p>
-          ) : (
-            <div className="space-y-4">
-              {activities.map((activity) => (
-                <article key={activity._id} className="border-l-2 border-blue-500 pl-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-blue-50 px-2 py-1 text-sm font-medium text-blue-700">
-                      {activity.type.toUpperCase()}
-                    </span>
-                    <h4 className="font-semibold">{activity.title}</h4>
-                  </div>
-
-                  <p className="mt-1 text-sm text-gray-500">
-                    {new Date(activity.activityDate).toLocaleString()}
-                  </p>
-
-                  {activity.description && (
-                    <p className="mt-2 whitespace-pre-wrap">{activity.description}</p>
-                  )}
-                </article>
-              ))}
             </div>
-          )}
-        </section>
+
+            {showActivityForm && (
+              <form onSubmit={handleAddActivity} className="mb-6 space-y-3">
+                <select
+                  value={activityType}
+                  onChange={(event) =>
+                    setActivityType(event.target.value as Activity["type"])
+                  }
+                  className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900"
+                >
+                  <option value="call">Call</option>
+                  <option value="meeting">Meeting</option>
+                  <option value="email">Email</option>
+                  <option value="note">Note</option>
+                </select>
+
+                <input
+                  value={activityTitle}
+                  onChange={(event) => setActivityTitle(event.target.value)}
+                  placeholder="Activity title"
+                  required
+                  className="w-full rounded border px-3 py-2"
+                />
+
+                <textarea
+                  value={activityDescription}
+                  onChange={(event) => setActivityDescription(event.target.value)}
+                  placeholder="Description (optional)"
+                  rows={3}
+                  className="w-full rounded border px-3 py-2"
+                />
+
+                {activityError && (
+                  <p role="alert" className="text-red-500">
+                    {activityError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={activityBusy}
+                  className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+                >
+                  {activityBusy ? "Saving..." : "Save Activity"}
+                </button>
+              </form>
+            )}
+
+            {activityError && !showActivityForm && (
+              <p role="alert" className="mb-4 text-red-500">
+                {activityError}
+              </p>
+            )}
+
+            {activities.length === 0 ? (
+              <p className="text-gray-500">
+                No activities recorded for this company yet.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {activities.map((activity) => (
+                  <article
+                    key={activity._id}
+                    className="border-l-2 border-blue-500 pl-4"
+                  >
+                    {editingActivityId === activity._id ? (
+                      <form
+                        onSubmit={handleUpdateActivity}
+                        className="space-y-3"
+                      >
+                        <select
+                          value={editActivityType}
+                          onChange={(event) =>
+                            setEditActivityType(
+                              event.target.value as Activity["type"]
+                            )
+                          }
+                          className="w-full rounded border px-3 py-2"
+                        >
+                          <option value="call">Call</option>
+                          <option value="meeting">Meeting</option>
+                          <option value="email">Email</option>
+                          <option value="note">Note</option>
+                        </select>
+
+                        <input
+                          value={editActivityTitle}
+                          onChange={(event) =>
+                            setEditActivityTitle(event.target.value)
+                          }
+                          placeholder="Activity title"
+                          required
+                          className="w-full rounded border px-3 py-2"
+                        />
+
+                        <textarea
+                          value={editActivityDescription}
+                          onChange={(event) =>
+                            setEditActivityDescription(event.target.value)
+                          }
+                          placeholder="Description (optional)"
+                          rows={3}
+                          className="w-full rounded border px-3 py-2"
+                        />
+
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            disabled={activityBusy}
+                            className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50"
+                          >
+                            {activityBusy ? "Saving..." : "Save"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={cancelEditingActivity}
+                            disabled={activityBusy}
+                            className="rounded border px-3 py-2"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-blue-50 px-2 py-1 text-sm font-medium text-blue-700">
+                            {activity.type.toUpperCase()}
+                          </span>
+
+                          <h4 className="font-semibold">{activity.title}</h4>
+                        </div>
+
+                        <p className="mt-1 text-sm text-gray-500">
+                          {new Date(activity.activityDate).toLocaleString()}
+                        </p>
+
+                        {activity.description && (
+                          <p className="mt-2 whitespace-pre-wrap">
+                            {activity.description}
+                          </p>
+                        )}
+
+                        {canManageActivity(activity) && (
+                          <div className="mt-3 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => startEditingActivity(activity)}
+                              disabled={activityBusy}
+                              className="rounded border border-blue-600 px-3 py-1 text-sm text-blue-600 disabled:opacity-50"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteActivity(activity._id)}
+                              disabled={activityBusy}
+                              className="rounded border border-red-600 px-3 py-1 text-sm text-red-600 disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
