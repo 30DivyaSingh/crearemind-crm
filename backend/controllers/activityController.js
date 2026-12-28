@@ -46,7 +46,7 @@ const validateRelatedRecord = async (Model, recordId, user) => {
   return { valid: true, record };
 };
 
-// Deals use the owner field but do not have isArchived.
+// Validate access to an active Deal.
 const validateRelatedDeal = async (dealId, user) => {
   if (!mongoose.Types.ObjectId.isValid(dealId)) {
     return {
@@ -56,7 +56,10 @@ const validateRelatedDeal = async (dealId, user) => {
     };
   }
 
-  const deal = await Deal.findById(dealId);
+  const deal = await Deal.findOne({
+    _id: dealId,
+    isArchived: { $ne: true }
+  });
 
   if (!deal) {
     return {
@@ -230,7 +233,17 @@ const getActivities = async (req, res) => {
   try {
     let filter = {};
 
-    // Managers can view all activities.
+    // Get all active Deals.
+    // Missing isArchived fields are treated as active.
+    const activeDeals = await Deal.find({
+      isArchived: { $ne: true }
+    }).select("_id");
+
+    const activeDealIds = activeDeals.map(
+      (deal) => deal._id
+    );
+
+    // Managers can view all activities, subject to archived Deal filtering.
     if (req.user.role !== "manager") {
       const userId = req.user.userId;
 
@@ -238,7 +251,10 @@ const getActivities = async (req, res) => {
         Lead.find({ owner: userId, isArchived: false }).select("_id"),
         Contact.find({ owner: userId, isArchived: false }).select("_id"),
         Company.find({ owner: userId, isArchived: false }).select("_id"),
-        Deal.find({ owner: userId }).select("_id")
+        Deal.find({
+          owner: userId,
+          isArchived: { $ne: true }
+        }).select("_id")
       ]);
 
       filter = {
@@ -267,6 +283,21 @@ const getActivities = async (req, res) => {
         ]
       };
     }
+
+    // Exclude activities linked to archived or missing Deals.
+    // Keep activities that are not linked to any Deal.
+    filter.$and = [
+      {
+        $or: [
+          { relatedDeal: null },
+          {
+            relatedDeal: {
+              $in: activeDealIds
+            }
+          }
+        ]
+      }
+    ];
 
     const activities = await Activity.find(filter)
       .populate("createdBy", "name email")
