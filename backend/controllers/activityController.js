@@ -1,9 +1,13 @@
+
 const mongoose = require("mongoose");
+
 const Activity = require("../models/Activity");
 const Lead = require("../models/Lead");
 const Contact = require("../models/Contact");
 const Company = require("../models/Company");
-// Validate that the user can access a linked CRM record
+const Deal = require("../models/Deal");
+
+// Validate access to a Lead, Contact or Company.
 const validateRelatedRecord = async (Model, recordId, user) => {
   if (!recordId) {
     return { valid: true, record: null };
@@ -27,7 +31,8 @@ const validateRelatedRecord = async (Model, recordId, user) => {
     };
   }
 
-  const isOwner = record.owner?.toString() === user.userId.toString();
+  const isOwner =
+    record.owner?.toString() === user.userId.toString();
   const isManager = user.role === "manager";
 
   if (!isOwner && !isManager) {
@@ -41,6 +46,74 @@ const validateRelatedRecord = async (Model, recordId, user) => {
   return { valid: true, record };
 };
 
+// Deals use the owner field but do not have isArchived.
+const validateRelatedDeal = async (dealId, user) => {
+  if (!mongoose.Types.ObjectId.isValid(dealId)) {
+    return {
+      valid: false,
+      statusCode: 400,
+      message: "Invalid linked Deal ID."
+    };
+  }
+
+  const deal = await Deal.findById(dealId);
+
+  if (!deal) {
+    return {
+      valid: false,
+      statusCode: 404,
+      message: "Linked Deal not found."
+    };
+  }
+
+  const isOwner =
+    deal.owner?.toString() === user.userId.toString();
+  const isManager = user.role === "manager";
+
+  if (!isOwner && !isManager) {
+    return {
+      valid: false,
+      statusCode: 403,
+      message: "You are not authorized to link this Deal."
+    };
+  }
+
+  return { valid: true, record: deal };
+};
+
+// Validate one linked CRM record according to its type.
+const validateActivityLink = async (field, recordId, user) => {
+  switch (field) {
+    case "relatedLead":
+      return validateRelatedRecord(Lead, recordId, user);
+
+    case "relatedContact":
+      return validateRelatedRecord(Contact, recordId, user);
+
+    case "relatedCompany":
+      return validateRelatedRecord(Company, recordId, user);
+
+    case "relatedDeal":
+      return validateRelatedDeal(recordId, user);
+
+    default:
+      return {
+        valid: false,
+        statusCode: 400,
+        message: "Invalid linked CRM record type."
+      };
+  }
+};
+
+const LINK_FIELDS = [
+  "relatedLead",
+  "relatedContact",
+  "relatedCompany",
+  "relatedDeal"
+];
+
+const ALLOWED_TYPES = ["call", "meeting", "email", "note"];
+
 // @desc    Create a new activity
 // @route   POST /api/activities
 // @access  Private
@@ -50,13 +123,13 @@ const createActivity = async (req, res) => {
       type,
       title,
       description,
-      activityDate,
-      relatedLead,
-      relatedContact,
-      relatedCompany
+      activityDate
     } = req.body;
 
-    // Validate required fields
+    const links = Object.fromEntries(
+      LINK_FIELDS.map((field) => [field, req.body[field] || null])
+    );
+
     if (!type || !title) {
       return res.status(400).json({
         success: false,
@@ -64,17 +137,13 @@ const createActivity = async (req, res) => {
       });
     }
 
-    // Validate activity type
-    const allowedTypes = ["call", "meeting", "email", "note"];
-
-    if (!allowedTypes.includes(type)) {
+    if (!ALLOWED_TYPES.includes(type)) {
       return res.status(400).json({
         success: false,
         message: "Invalid activity type."
       });
     }
 
-    // Validate title
     if (typeof title !== "string" || !title.trim()) {
       return res.status(400).json({
         success: false,
@@ -82,7 +151,6 @@ const createActivity = async (req, res) => {
       });
     }
 
-    // Validate description
     if (
       description !== undefined &&
       typeof description !== "string"
@@ -93,7 +161,6 @@ const createActivity = async (req, res) => {
       });
     }
 
-    // Validate activity date
     if (
       activityDate !== undefined &&
       isNaN(Date.parse(activityDate))
@@ -103,12 +170,9 @@ const createActivity = async (req, res) => {
         message: "Please provide a valid activity date."
       });
     }
-    // Only one CRM record can be linked to an activity
-    const linkedRecords = [
-      relatedLead,
-      relatedContact,
-      relatedCompany
-    ].filter(Boolean);
+
+    // An activity can be linked to only one CRM record.
+    const linkedRecords = Object.values(links).filter(Boolean);
 
     if (linkedRecords.length > 1) {
       return res.status(400).json({
@@ -117,48 +181,26 @@ const createActivity = async (req, res) => {
       });
     }
 
-    // Validate linked Lead
-    if (relatedLead) {
-      const result = await validateRelatedRecord(Lead, relatedLead, req.user);
+    // Validate the selected linked record.
+    for (const field of LINK_FIELDS) {
+      if (links[field]) {
+        const result = await validateActivityLink(
+          field,
+          links[field],
+          req.user
+        );
 
-      if (!result.valid) {
-        return res.status(result.statusCode).json({
-          success: false,
-          message: result.message
-        });
+        if (!result.valid) {
+          return res.status(result.statusCode).json({
+            success: false,
+            message: result.message
+          });
+        }
       }
     }
 
-    // Validate linked Contact
-    if (relatedContact) {
-      const result = await validateRelatedRecord(Contact, relatedContact, req.user);
-
-      if (!result.valid) {
-        return res.status(result.statusCode).json({
-          success: false,
-          message: result.message
-        });
-      }
-    }
-
-    // Validate linked Company
-    if (relatedCompany) {
-      const result = await validateRelatedRecord(Company, relatedCompany, req.user);
-
-      if (!result.valid) {
-        return res.status(result.statusCode).json({
-          success: false,
-          message: result.message
-        });
-      }
-    }
-
-    // Create activity
-    
     const activity = await Activity.create({
-      relatedLead: relatedLead || null,
-      relatedContact: relatedContact || null,
-      relatedCompany: relatedCompany || null,
+      ...links,
       type,
       title: title.trim(),
       description: description ? description.trim() : "",
@@ -166,44 +208,62 @@ const createActivity = async (req, res) => {
       activityDate: activityDate || Date.now()
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Activity created successfully.",
       activity
     });
-
   } catch (error) {
     console.error("Create activity error:", error);
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       message: "Server error while creating activity."
     });
   }
 };
 
-// @desc    Get activities for the logged-in user
+// @desc    Get activities visible to the logged-in user
 // @route   GET /api/activities
 // @access  Private
 const getActivities = async (req, res) => {
   try {
     let filter = {};
 
-    // Managers can view all activities
+    // Managers can view all activities.
     if (req.user.role !== "manager") {
       const userId = req.user.userId;
 
-      const [leads, contacts, companies] = await Promise.all([
+      const [leads, contacts, companies, deals] = await Promise.all([
         Lead.find({ owner: userId, isArchived: false }).select("_id"),
         Contact.find({ owner: userId, isArchived: false }).select("_id"),
-        Company.find({ owner: userId, isArchived: false }).select("_id")
+        Company.find({ owner: userId, isArchived: false }).select("_id"),
+        Deal.find({ owner: userId }).select("_id")
       ]);
 
       filter = {
         $or: [
           { createdBy: userId },
-          { relatedLead: { $in: leads.map(record => record._id) } },
-          { relatedContact: { $in: contacts.map(record => record._id) } },
-          { relatedCompany: { $in: companies.map(record => record._id) } }
+          {
+            relatedLead: {
+              $in: leads.map((record) => record._id)
+            }
+          },
+          {
+            relatedContact: {
+              $in: contacts.map((record) => record._id)
+            }
+          },
+          {
+            relatedCompany: {
+              $in: companies.map((record) => record._id)
+            }
+          },
+          {
+            relatedDeal: {
+              $in: deals.map((record) => record._id)
+            }
+          }
         ]
       };
     }
@@ -213,18 +273,18 @@ const getActivities = async (req, res) => {
       .populate("relatedLead", "name email companyName")
       .populate("relatedContact", "name email phone")
       .populate("relatedCompany", "name industry")
+      .populate("relatedDeal", "title value stage expectedCloseDate")
       .sort({ activityDate: -1 });
 
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: activities.length,
       activities
     });
-
   } catch (error) {
     console.error("Get activities error:", error);
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       message: "Server error while fetching activities."
     });
@@ -236,7 +296,6 @@ const getActivities = async (req, res) => {
 // @access  Private
 const updateActivity = async (req, res) => {
   try {
-    // Validate activity ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -253,7 +312,7 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    // Check permissions
+    // Only the creator or a manager can update an activity.
     const isManager = req.user.role === "manager";
     const isCreator =
       activity.createdBy.toString() === req.user.userId.toString();
@@ -269,16 +328,12 @@ const updateActivity = async (req, res) => {
       type,
       title,
       description,
-      activityDate,
-      relatedLead,
-      relatedContact,
-      relatedCompany
+      activityDate
     } = req.body;
 
-    // Validate activity type
     if (
       type !== undefined &&
-      !["call", "meeting", "email", "note"].includes(type)
+      !ALLOWED_TYPES.includes(type)
     ) {
       return res.status(400).json({
         success: false,
@@ -286,7 +341,6 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    // Validate title
     if (
       title !== undefined &&
       (typeof title !== "string" || !title.trim())
@@ -297,7 +351,6 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    // Validate description
     if (
       description !== undefined &&
       typeof description !== "string"
@@ -308,7 +361,6 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    // Validate activity date
     if (
       activityDate !== undefined &&
       isNaN(Date.parse(activityDate))
@@ -318,18 +370,16 @@ const updateActivity = async (req, res) => {
         message: "Please provide a valid activity date."
       });
     }
-    // Validate linked CRM records when provided
-    const linkFields = [
-      { field: "relatedLead", Model: Lead },
-      { field: "relatedContact", Model: Contact },
-      { field: "relatedCompany", Model: Company }
-    ];
 
-    const updatedLinks = {
-      relatedLead: relatedLead !== undefined ? relatedLead : activity.relatedLead,
-      relatedContact: relatedContact !== undefined ? relatedContact : activity.relatedContact,
-      relatedCompany: relatedCompany !== undefined ? relatedCompany : activity.relatedCompany
-    };
+    // Preserve existing links unless the request changes them.
+    const updatedLinks = {};
+
+    for (const field of LINK_FIELDS) {
+      updatedLinks[field] =
+        req.body[field] !== undefined
+          ? req.body[field] || null
+          : activity[field];
+    }
 
     const linkedRecords = Object.values(updatedLinks).filter(Boolean);
 
@@ -340,9 +390,16 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    for (const { field, Model } of linkFields) {
-      if (req.body[field] !== undefined && req.body[field] !== null && req.body[field] !== "") {
-        const result = await validateRelatedRecord(Model, req.body[field], req.user);
+    // Validate every newly supplied non-empty link.
+    for (const field of LINK_FIELDS) {
+      const value = req.body[field];
+
+      if (value !== undefined && value !== null && value !== "") {
+        const result = await validateActivityLink(
+          field,
+          value,
+          req.user
+        );
 
         if (!result.valid) {
           return res.status(result.statusCode).json({
@@ -353,39 +410,35 @@ const updateActivity = async (req, res) => {
       }
     }
 
-    // Update permitted fields
     if (type !== undefined) activity.type = type;
     if (title !== undefined) activity.title = title.trim();
+
     if (description !== undefined) {
       activity.description = description.trim();
     }
+
     if (activityDate !== undefined) {
       activity.activityDate = activityDate;
     }
-    // Update linked CRM records
-    if (relatedLead !== undefined) {
-      activity.relatedLead = relatedLead || null;
-    }
 
-    if (relatedContact !== undefined) {
-      activity.relatedContact = relatedContact || null;
-    }
-
-    if (relatedCompany !== undefined) {
-      activity.relatedCompany = relatedCompany || null;
+    // Apply all linked-record changes, including explicit clearing.
+    for (const field of LINK_FIELDS) {
+      if (req.body[field] !== undefined) {
+        activity[field] = req.body[field] || null;
+      }
     }
 
     await activity.save();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Activity updated successfully.",
       activity
     });
-
   } catch (error) {
     console.error("Update activity error:", error);
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       message: "Server error while updating activity."
     });
@@ -397,7 +450,6 @@ const updateActivity = async (req, res) => {
 // @access  Private
 const deleteActivity = async (req, res) => {
   try {
-    // Validate activity ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -414,7 +466,7 @@ const deleteActivity = async (req, res) => {
       });
     }
 
-    // Check permissions
+    // Only the creator or a manager can delete an activity.
     const isManager = req.user.role === "manager";
     const isCreator =
       activity.createdBy.toString() === req.user.userId.toString();
@@ -428,14 +480,14 @@ const deleteActivity = async (req, res) => {
 
     await activity.deleteOne();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Activity deleted successfully."
     });
-
   } catch (error) {
     console.error("Delete activity error:", error);
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       message: "Server error while deleting activity."
     });

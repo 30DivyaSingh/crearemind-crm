@@ -54,6 +54,11 @@ const activitySchema = new mongoose.Schema(
       ref: "Company",
       default: null
     },
+    relatedDeal: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Deal",
+      default: null
+    },
   },
   {
     timestamps: true
