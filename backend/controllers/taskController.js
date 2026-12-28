@@ -48,7 +48,7 @@ const createTask = async (req, res) => {
     }
 
     // Validate assigned user ID
-    if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
+    if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
     return res.status(400).json({
         success: false,
         message: "Invalid assigned user ID."
@@ -102,7 +102,7 @@ const createTask = async (req, res) => {
     }
 
     // Check whether the assigned user exists
-    const assignedUser = await User.findById(assignedTo);
+    const assignedUser = await User.findById(finalAssignedTo);
 
     if (!assignedUser || !assignedUser.isActive) {
       return res.status(404).json({

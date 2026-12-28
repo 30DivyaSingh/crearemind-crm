@@ -30,7 +30,17 @@ type Task = {
   priority: TaskPriority;
   status: TaskStatus;
 };
+function formatSafeDate(value?: string | null): string {
+  if (!value) return "Date unavailable";
 
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
+  }
+
+  return date.toLocaleString();
+}
 
 
 
@@ -428,9 +438,15 @@ export default function TasksPage() {
 
       setActivities((current) =>
         [response.activity, ...current].sort(
-          (a, b) =>
-            new Date(b.activityDate).getTime() -
-            new Date(a.activityDate).getTime()
+          (a, b) => {
+            const dateA = new Date(a.activityDate).getTime();
+            const dateB = new Date(b.activityDate).getTime();
+
+            return (
+              (Number.isFinite(dateB) ? dateB : 0) -
+              (Number.isFinite(dateA) ? dateA : 0)
+            );
+          }
         )
       );
 
@@ -670,6 +686,7 @@ export default function TasksPage() {
               <option value="pending">Pending</option>
               <option value="in-progress">In Progress</option>
               <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
 
@@ -690,7 +707,7 @@ export default function TasksPage() {
 
                   {task.reminderAt && (
                     <p className="mt-2 text-xs font-medium text-blue-600">
-                      Reminder: {new Date(task.reminderAt).toLocaleString()}
+                      Reminder: {formatSafeDate(task.reminderAt)}
                     </p>
                   )}
                 </div>
@@ -758,12 +775,21 @@ export default function TasksPage() {
 
 
                  )}
-                 <button
-                    onClick={() => deleteTask(task._id)}
-                    className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
+                 {(
+                    currentUser?.role === "manager" ||
+                    (
+                      typeof task.createdBy === "string"
+                        ? task.createdBy === currentUser?.id
+                        : task.createdBy?._id === currentUser?.id
+                    )
+                  ) && (
+                    <button
+                      onClick={() => deleteTask(task._id)}
+                      className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
@@ -877,22 +903,31 @@ export default function TasksPage() {
                     </p>
 
                     <p className="mt-2 text-xs text-slate-400">
-                        {new Date(activity.activityDate).toISOString().replace("T", " ").slice(0, 16)}
+                        {formatSafeDate(activity.activityDate)}
                     </p>
-                    <div className="mt-3">
-                      <button
-                        onClick={() => editActivity(activity)}
-                        className="rounded-lg border border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => deleteActivity(activity._id)}
-                        className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    {(
+                      currentUser?.role === "manager" ||
+                      (
+                        typeof activity.createdBy === "string"
+                          ? activity.createdBy === currentUser?.id
+                          : activity.createdBy?._id === currentUser?.id
+                      )
+                    ) && (
+                      <div className="mt-3">
+                        <button
+                          onClick={() => editActivity(activity)}
+                          className="rounded-lg border border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => deleteActivity(activity._id)}
+                          className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
                     </div>
                 </article>
                 ))}
