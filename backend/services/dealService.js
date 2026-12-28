@@ -127,6 +127,9 @@ const applyChanges = async (deal, data) => {
     throw fail(400, "Deal data is required");
   }
   const has = (field) => data[field] !== undefined;
+  if (has("companyId") && String(data.companyId) !== String(deal.companyId)) {
+    throw fail(400, "Company cannot be changed");
+  }
   if (!EDITABLE.some(has)) throw fail(400, "Nothing to update");
 
   // 1. Check only the fields that were sent
