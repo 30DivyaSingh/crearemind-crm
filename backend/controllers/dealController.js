@@ -35,7 +35,7 @@ exports.getDeal = async (req, res) => {
   const deal = mongoose.isValidObjectId(req.params.id)
     ? await Deal.findOne({ _id: req.params.id, ...access(req) })
         .populate("companyId", "name")
-        .populate("contactIds", "name email phone")
+        .populate("contactIds", "name email phone").populate("primaryContactId", "name email phone")
     : null;
   if (!deal) return send(res, 404, "Deal not found");
   send(res, 200, "Deal fetched", deal);
