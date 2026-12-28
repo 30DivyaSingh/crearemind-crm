@@ -8,7 +8,7 @@ const FIELDS = ["title", "value", "companyId", "contactIds",
 
 const pick = (body = {}) =>
   Object.fromEntries(
-    FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, body[f]])
+    FIELDS.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]])
   );
 
 // Managers see all deals; sales reps see only their own
