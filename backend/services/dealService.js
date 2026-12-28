@@ -116,3 +116,78 @@ const createDeal = async (data, user, session = null) => {
 };
 
 module.exports = { createDeal };
+
+// ---------- Edit a deal ----------
+// Only these fields can change. Owner, company, lead and stage cannot
+const EDITABLE = ["title", "value", "contactIds", "primaryContactId",
+  "expectedCloseDate"];
+
+const applyChanges = async (deal, data) => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw fail(400, "Deal data is required");
+  }
+  const has = (field) => data[field] !== undefined;
+  if (!EDITABLE.some(has)) throw fail(400, "Nothing to update");
+
+  // 1. Check only the fields that were sent
+  if (has("title")) {
+    if (typeof data.title !== "string" || !data.title.trim()) {
+      throw fail(400, "Title is required");
+    }
+    deal.title = data.title;
+  }
+  if (has("value")) {
+    if (!Number.isFinite(data.value) || data.value < 0) {
+      throw fail(400, "Value must be a number, 0 or more");
+    }
+    deal.value = data.value;
+  }
+  if (has("expectedCloseDate")) {
+    // null or "" removes the date
+    const date = data.expectedCloseDate;
+    if (date && !isDate(date)) throw fail(400, "Expected close date is invalid");
+    deal.expectedCloseDate = date || undefined;
+  }
+
+  // 2. Contacts: same owner and same company as the deal
+  if (has("contactIds") || has("primaryContactId")) {
+    const ids = has("contactIds") ? data.contactIds : deal.contactIds;
+    if (!Array.isArray(ids) || !ids.length || !ids.every(isId)) {
+      throw fail(400, "At least one valid contact is required");
+    }
+    const uniqueIds = [...new Set(ids.map(String))];
+    const primary = has("primaryContactId") ? data.primaryContactId : deal.primaryContactId;
+    if (!uniqueIds.includes(String(primary))) {
+      throw fail(400, "Primary contact must be one of the deal contacts");
+    }
+
+    if (has("contactIds")) {
+      const contacts = await mongoose.model("Contact")
+        .find({ _id: { $in: uniqueIds }, isArchived: { $ne: true } });
+      if (contacts.length !== uniqueIds.length) throw fail(404, "Contact not found");
+      if (contacts.some((c) => String(c.owner) !== String(deal.owner))) {
+        throw fail(400, "Contacts must have the same owner as the deal");
+      }
+      if (contacts.some((c) => String(c.company) !== String(deal.companyId))) {
+        throw fail(400, "Every contact must belong to the deal's company");
+      }
+      deal.contactIds = uniqueIds;
+    }
+    deal.primaryContactId = primary;
+  }
+
+  await deal.save();
+  return deal;
+};
+
+const updateDeal = async (deal, data) => {
+  try {
+    return await applyChanges(deal, data);
+  } catch (error) {
+    if (error.name === "CastError") throw fail(400, "Invalid value for " + error.path);
+    if (error.name === "ValidationError") throw fail(400, error.message);
+    throw error;
+  }
+};
+
+module.exports.updateDeal = updateDeal;
