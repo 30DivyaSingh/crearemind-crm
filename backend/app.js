@@ -15,6 +15,7 @@ const testRoutes = require("./routes/testRoutes");
 const companyRoutes = require("./routes/companyRoutes");
 const contactRoutes = require("./routes/contactRoutes");
 const leadRoutes = require("./routes/leadRoutes");
+const dealRoutes = require("./routes/dealRoutes");
 const connectDB = require("./config/db");
 const taskRoutes = require("./routes/taskRoutes");
 const activityRoutes = require("./routes/activityRoutes");
@@ -58,6 +59,7 @@ app.use("/api/test", testRoutes);
 app.use("/api/companies", companyRoutes);
 app.use("/api/contacts", contactRoutes);
 app.use("/api/leads", leadRoutes);
+app.use("/api/deals", dealRoutes);
 
 // Handle unknown routes
 app.use(notFound);
