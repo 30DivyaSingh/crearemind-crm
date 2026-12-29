@@ -39,7 +39,7 @@ function formatSafeDate(value?: string | null): string {
     return "Invalid date";
   }
 
-  return date.toLocaleString();
+  return date.toLocaleString("en-IN");
 }
 
 function formatDueDate(value?: string | null): string {
