@@ -29,6 +29,11 @@ const main = async () => {
         const existing = Model.hydrate({ _id: owner, name: 'Test', owner, phone: '9876543210' });
         existing.set({ phone: '123' });
         check('Update with an invalid phone is rejected', !(await isValid(existing)));
+                for (const [label, phone] of [['Update to a valid phone', '+91 98765 43210'], ['Update to an empty phone', '']]) {
+            const doc = Model.hydrate({ _id: owner, name: 'Test', owner, phone: '9876543210' });
+            doc.set({ phone });
+            check(`${label} is accepted`, await isValid(doc));
+        }
     }
     console.log(`\nRESULT: ${passed} passed, ${failed} failed`);
     if (failed) process.exitCode = 1;
