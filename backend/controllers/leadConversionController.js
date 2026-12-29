@@ -26,13 +26,21 @@ const findOrCreateCompany = async (lead, session) => {
 
 // Reuse a contact with the same email or phone, or create one
 const findOrCreateContact = async (lead, company, session) => {
-    const matching = ['email', 'phone']
-        .filter((f) => lead[f])
-        .map((f) => ({ [f]: lead[f] }));
-
-    const matches = matching.length
-        ? await Contact.find({ owner: lead.owner, isArchived: false, $or: matching }).session(session)
+    const findBy = (field) => lead[field]
+        ? Contact.find({ owner: lead.owner, isArchived: false, [field]: lead[field] }).session(session)
         : [];
+
+    // One at a time: a transaction session cannot run queries in parallel
+    const byEmail = await findBy('email');
+    const byPhone = await findBy('phone');
+    const matchesBoth = byEmail.filter((e) => byPhone.some((p) => p.id === e.id));
+
+    // Email and phone point to different people: let the user decide
+    if (byEmail.length && byPhone.length && !matchesBoth.length) {
+        throw fail(409, 'Email and phone match different contacts');
+    }
+
+    const matches = matchesBoth.length ? matchesBoth : [...byEmail, ...byPhone];
 
     const sameCompany = matches.find((c) => String(c.company) === String(company._id));
     if (sameCompany) return sameCompany;
