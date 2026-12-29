@@ -24,41 +24,47 @@ const findOrCreateCompany = async (lead, session) => {
     return company;
 };
 
-// Reuse a contact with the same email or phone, or create one
+// Check every contact with the same email or phone before choosing one
 const findOrCreateContact = async (lead, company, session) => {
-    const findBy = (field) => lead[field]
-        ? Contact.find({ owner: lead.owner, isArchived: false, [field]: lead[field] }).session(session)
+    const fields = ['email', 'phone'].filter((f) => lead[f]);
+    const matches = fields.length
+        ? await Contact.find({
+            owner: lead.owner,
+            isArchived: false,
+            $or: fields.map((f) => ({ [f]: lead[f] }))
+        }).session(session)
         : [];
 
-    // One at a time: a transaction session cannot run queries in parallel
-    const byEmail = await findBy('email');
-    const byPhone = await findBy('phone');
-    const matchesBoth = byEmail.filter((e) => byPhone.some((p) => p.id === e.id));
+    if (matches.some((c) => c.company && String(c.company) !== String(company._id))) {
+        throw fail(409, 'A contact with this email or phone belongs to another company');
+    }
+
+    const matchesAll = matches.filter((c) => fields.every((f) => c[f] === lead[f]));
+    const emailAndPhoneFound = fields.length === 2
+        && fields.every((f) => matches.some((c) => c[f] === lead[f]));
 
     // Email and phone point to different people: let the user decide
-    if (byEmail.length && byPhone.length && !matchesBoth.length) {
+    if (emailAndPhoneFound && !matchesAll.length) {
         throw fail(409, 'Email and phone match different contacts');
     }
 
-    const matches = matchesBoth.length ? matchesBoth : [...byEmail, ...byPhone];
+    // Prefer a contact matching everything, then one already in the company
+    const best = matchesAll.length ? matchesAll : matches;
+    const contact = best.find((c) => c.company) || best[0];
 
-    const sameCompany = matches.find((c) => String(c.company) === String(company._id));
-    if (sameCompany) return sameCompany;
-
-    const noCompany = matches.find((c) => !c.company);
-    if (noCompany) {
-        noCompany.company = company._id;
-        await noCompany.save({ session });
-        return noCompany;
+    if (contact) {
+        if (!contact.company) {
+            contact.company = company._id;
+            await contact.save({ session });
+        }
+        return contact;
     }
 
-    if (matches.length) throw fail(409, 'This contact belongs to another company');
-
-    const [contact] = await Contact.create(
+    const [created] = await Contact.create(
         [{ name: lead.name, email: lead.email, phone: lead.phone, company: company._id, owner: lead.owner }],
         { session }
     );
-    return contact;
+    return created;
 };
 
 exports.convertLead = async (req, res) => {
