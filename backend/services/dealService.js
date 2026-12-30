@@ -122,7 +122,10 @@ module.exports = { createDeal };
 const EDITABLE = ["title", "value", "contactIds", "primaryContactId",
   "expectedCloseDate"];
 
+const CLOSED = ["Won", "Lost"];
+
 const applyChanges = async (deal, data) => {
+  if (CLOSED.includes(deal.stage)) throw fail(400, "Closed deals cannot be edited");
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw fail(400, "Deal data is required");
   }
@@ -194,3 +197,49 @@ const updateDeal = async (deal, data) => {
 };
 
 module.exports.updateDeal = updateDeal;
+
+// ---------- Change the stage ----------
+const OPEN = ["New", "Qualified", "Proposal", "Negotiation"];
+
+// Open stages move one step forward or back. Won only after Negotiation
+const canMove = (from, to) => {
+  if (to === "Lost") return true;
+  if (to === "Won") return from === "Negotiation";
+  return Math.abs(OPEN.indexOf(to) - OPEN.indexOf(from)) === 1;
+};
+
+const changeStage = async (deal, data, user) => {
+  const to = data?.stage;
+  const from = deal.stage;
+
+  if (![...OPEN, ...CLOSED].includes(to)) throw fail(400, "Invalid stage");
+  if (CLOSED.includes(from)) throw fail(400, "Closed deals cannot change stage");
+  if (to === from) throw fail(400, "Deal is already in this stage");
+  if (!canMove(from, to)) {
+    throw fail(400, "Cannot move a deal from " + from + " to " + to);
+  }
+
+  const changes = { stage: to };
+  if (to === "Lost") {
+    const reason = typeof data.lostReason === "string" ? data.lostReason.trim() : "";
+    if (!reason) throw fail(400, "Lost reason is required");
+    if (reason.length > 500) throw fail(400, "Lost reason is too long");
+    changes.lostReason = reason;
+  }
+  if (CLOSED.includes(to)) changes.closedAt = new Date();
+
+  // One database operation, so stage and history are saved together.
+  // It only matches if nobody changed the stage in the meantime
+  const updated = await mongoose.model("Deal").findOneAndUpdate(
+    { _id: deal._id, stage: from, isArchived: { $ne: true } },
+    {
+      $set: changes,
+      $push: { stageHistory: { from, to, changedBy: user.userId, changedAt: new Date() } }
+    },
+    { returnDocument: "after", runValidators: true }
+  );
+  if (!updated) throw fail(409, "The deal was just changed. Please try again");
+  return updated;
+};
+
+module.exports.changeStage = changeStage;
