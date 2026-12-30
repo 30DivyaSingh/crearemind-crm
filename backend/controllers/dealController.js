@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const Deal = require("../models/Deal");
-const { createDeal, updateDeal } = require("../services/dealService");
+const { createDeal, updateDeal, changeStage } = require("../services/dealService");
 
 // Accept only these fields. owner, stage and leadId cannot be set here
 const FIELDS = ["title", "value", "companyId", "contactIds",
@@ -63,4 +63,11 @@ exports.archiveDeal = async (req, res) => {
   deal.isArchived = true;
   await deal.save();
   send(res, 200, "Deal archived", deal);
+};
+
+exports.moveStage = async (req, res) => {
+  const deal = await findDeal(req);
+  if (!deal) return send(res, 404, "Deal not found");
+  const updated = await changeStage(deal, req.body, req.user);
+  send(res, 200, "Deal stage updated", updated);
 };
