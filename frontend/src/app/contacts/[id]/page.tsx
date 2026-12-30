@@ -36,6 +36,28 @@ type Activity = {
 
 const getToken = () => readToken() ?? undefined;
 
+function formatActivityDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
+  }
+
+  return date.toLocaleString("en-IN");
+}
+
+function sortActivities(activities: Activity[]) {
+  return [...activities].sort((a, b) => {
+    const dateA = new Date(a.activityDate).getTime();
+    const dateB = new Date(b.activityDate).getTime();
+
+    return (
+      (Number.isFinite(dateB) ? dateB : 0) -
+      (Number.isFinite(dateA) ? dateA : 0)
+    );
+  });
+}
+
 export default function ContactDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -48,6 +70,9 @@ export default function ContactDetailPage() {
 
   const [activities, setActivities] = useState<Activity[]>([]);
   const [currentUser, setCurrentUser] = useState<ReturnType<typeof getUser>>(null);
+
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityLoadError, setActivityLoadError] = useState("");
 
   const [showActivityForm, setShowActivityForm] = useState(false);
   const [activityType, setActivityType] = useState<Activity["type"]>("call");
@@ -63,48 +88,96 @@ export default function ContactDetailPage() {
     useState<Activity["type"]>("call");
 
   useEffect(() => {
-    async function load() {
-      setCurrentUser(getUser());
+    let isMounted = true;
 
+    setCurrentUser(getUser());
+    setActivityLoading(true);
+    setActivityLoadError("");
+
+    async function loadContact() {
       try {
-        const [contactResult, companyResult, activityResult] =
-          await Promise.all([
-            apiRequest<{ data: Contact }>(
-              `/api/contacts/${id}`,
-              {},
-              getToken()
-            ),
-            apiRequest<{ data: Company[] }>(
-              "/api/companies",
-              {},
-              getToken()
-            ),
-            apiRequest<{ activities: Activity[] }>(
-              "/api/activities",
-              {},
-              getToken()
-            ),
-          ]);
-
-        setCompanies(companyResult.data);
-        setContact(contactResult.data);
-
-        const contactActivities = activityResult.activities.filter(
-          (activity) =>
-            typeof activity.relatedContact === "string"
-              ? activity.relatedContact === id
-              : activity.relatedContact?._id === id
+        const result = await apiRequest<{ data: Contact }>(
+          `/api/contacts/${id}`,
+          {},
+          getToken()
         );
 
-        setActivities(contactActivities);
+        if (isMounted) {
+          setContact(result.data);
+        }
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Could not load the contact."
-        );
+        if (isMounted) {
+          setError(
+            err instanceof Error ? err.message : "Could not load the contact."
+          );
+        }
       }
     }
 
-    load();
+    async function loadCompanies() {
+      try {
+        const result = await apiRequest<{ data: Company[] }>(
+          "/api/companies",
+          {},
+          getToken()
+        );
+
+        if (isMounted) {
+          setCompanies(result.data);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError((previous) =>
+            previous
+              ? `${previous} Companies could not be loaded.`
+              : err instanceof Error
+                ? `Companies: ${err.message}`
+                : "Could not load companies."
+          );
+        }
+      }
+    }
+
+    async function loadActivities() {
+      try {
+        const result = await apiRequest<{ activities: Activity[] }>(
+          "/api/activities",
+          {},
+          getToken()
+        );
+
+        if (!isMounted) return;
+
+        const contactActivities = result.activities.filter((activity) =>
+          typeof activity.relatedContact === "string"
+            ? activity.relatedContact === id
+            : activity.relatedContact?._id === id
+        );
+
+        setActivities(sortActivities(contactActivities));
+        setActivityLoadError("");
+      } catch (err) {
+        if (!isMounted) return;
+
+        setActivityLoadError(
+          err instanceof Error
+            ? err.message
+            : "Could not load Activity Timeline."
+        );
+      } finally {
+        if (isMounted) {
+          setActivityLoading(false);
+        }
+      }
+    }
+
+    void loadContact();
+    void loadCompanies();
+    void loadActivities();
+
+    return () => {
+      isMounted = false;
+    };
   }, [id]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -162,11 +235,7 @@ export default function ContactDetailPage() {
       );
 
       setActivities((previous) =>
-        [response.activity, ...previous].sort(
-          (a, b) =>
-            new Date(b.activityDate).getTime() -
-            new Date(a.activityDate).getTime()
-        )
+        sortActivities([response.activity, ...previous])
       );
 
       setActivityTitle("");
@@ -206,15 +275,11 @@ export default function ContactDetailPage() {
       );
 
       setActivities((previous) =>
-        previous
-          .map((activity) =>
+        sortActivities(
+          previous.map((activity) =>
             activity._id === activityId ? response.activity : activity
           )
-          .sort(
-            (a, b) =>
-              new Date(b.activityDate).getTime() -
-              new Date(a.activityDate).getTime()
-          )
+        )
       );
 
       setEditingActivityId(null);
@@ -384,6 +449,12 @@ export default function ContactDetailPage() {
               </button>
             </div>
 
+            {activityLoadError && (
+              <p role="alert" className="mb-4 text-red-500">
+                Activity Timeline could not be loaded: {activityLoadError}
+              </p>
+            )}
+
             {activityError && (
               <p role="alert" className="mb-4 text-red-500">
                 {activityError}
@@ -436,7 +507,9 @@ export default function ContactDetailPage() {
               </form>
             )}
 
-            {activities.length === 0 ? (
+            {activityLoading ? (
+              <p className="text-gray-500">Loading activities...</p>
+            ) : activityLoadError ? null : activities.length === 0 ? (
               <p className="text-gray-500">
                 No activities recorded for this contact yet.
               </p>
@@ -461,13 +534,11 @@ export default function ContactDetailPage() {
                           {activity.type.toUpperCase()}
                         </span>
 
-                        <h4 className="font-semibold">
-                          {activity.title}
-                        </h4>
+                        <h4 className="font-semibold">{activity.title}</h4>
                       </div>
 
                       <p className="mt-1 text-sm text-gray-500">
-                        {new Date(activity.activityDate).toLocaleString()}
+                        {formatActivityDate(activity.activityDate)}
                       </p>
 
                       {activity.description && (
@@ -539,36 +610,37 @@ export default function ContactDetailPage() {
                         </div>
                       )}
 
-                      {canManageActivity && (
-                        <div className="mt-3 flex gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingActivityId(activity._id);
-                              setEditActivityTitle(activity.title);
-                              setEditActivityDescription(
-                                activity.description || ""
-                              );
-                              setEditActivityType(activity.type);
-                              setActivityError("");
-                            }}
-                            className="text-sm text-blue-600 underline"
-                          >
-                            Edit
-                          </button>
+                      {canManageActivity &&
+                        editingActivityId !== activity._id && (
+                          <div className="mt-3 flex gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingActivityId(activity._id);
+                                setEditActivityTitle(activity.title);
+                                setEditActivityDescription(
+                                  activity.description || ""
+                                );
+                                setEditActivityType(activity.type);
+                                setActivityError("");
+                              }}
+                              className="text-sm text-blue-600 underline"
+                            >
+                              Edit
+                            </button>
 
-                          <button
-                            type="button"
-                            disabled={activityBusy}
-                            onClick={() =>
-                              handleDeleteActivity(activity._id)
-                            }
-                            className="text-sm text-red-600 underline disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
+                            <button
+                              type="button"
+                              disabled={activityBusy}
+                              onClick={() =>
+                                handleDeleteActivity(activity._id)
+                              }
+                              className="text-sm text-red-600 underline disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
                     </article>
                   );
                 })}

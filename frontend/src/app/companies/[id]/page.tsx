@@ -31,6 +31,28 @@ type Activity = {
 
 const getToken = () => readToken() ?? undefined;
 
+function formatActivityDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
+  }
+
+  return date.toLocaleString("en-IN");
+}
+
+function sortActivities(activities: Activity[]) {
+  return [...activities].sort((a, b) => {
+    const dateA = new Date(a.activityDate).getTime();
+    const dateB = new Date(b.activityDate).getTime();
+
+    return (
+      (Number.isFinite(dateB) ? dateB : 0) -
+      (Number.isFinite(dateA) ? dateA : 0)
+    );
+  });
+}
+
 export default function CompanyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -41,6 +63,8 @@ export default function CompanyDetailPage() {
   const [busy, setBusy] = useState(false);
 
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityLoadError, setActivityLoadError] = useState("");
   const [currentUser, setCurrentUser] = useState<ReturnType<typeof getUser>>(null);
 
   const [showActivityForm, setShowActivityForm] = useState(false);
@@ -56,30 +80,75 @@ export default function CompanyDetailPage() {
   const [editActivityDescription, setEditActivityDescription] = useState("");
 
   useEffect(() => {
+    let isMounted = true;
+
     setCurrentUser(getUser());
+    setCompany(null);
+    setError("");
+    setActivities([]);
+    setActivityLoading(true);
+    setActivityLoadError("");
 
-    async function load() {
+    async function loadCompany() {
       try {
-        const [companyResult, activityResult] = await Promise.all([
-          apiRequest<{ data: Company }>(`/api/companies/${id}`, {}, getToken()),
-          apiRequest<{ activities: Activity[] }>("/api/activities", {}, getToken()),
-        ]);
+        const result = await apiRequest<{ data: Company }>(
+          `/api/companies/${id}`,
+          {},
+          getToken()
+        );
 
-        setCompany(companyResult.data);
+        if (isMounted) {
+          setCompany(result.data);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load the company."
+          );
+        }
+      }
+    }
 
-        const companyActivities = activityResult.activities.filter((activity) =>
+    async function loadActivities() {
+      try {
+        const result = await apiRequest<{ activities: Activity[] }>(
+          "/api/activities",
+          {},
+          getToken()
+        );
+
+        if (!isMounted) return;
+
+        const companyActivities = result.activities.filter((activity) =>
           typeof activity.relatedCompany === "string"
             ? activity.relatedCompany === id
             : activity.relatedCompany?._id === id
         );
 
-        setActivities(companyActivities);
+        setActivities(sortActivities(companyActivities));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not load the company.");
+        if (isMounted) {
+          setActivityLoadError(
+            err instanceof Error
+              ? err.message
+              : "Could not load the activity timeline."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setActivityLoading(false);
+        }
       }
     }
 
-    load();
+    loadCompany();
+    loadActivities();
+
+    return () => {
+      isMounted = false;
+    };
   }, [id]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -98,7 +167,9 @@ export default function CompanyDetailPage() {
       );
       setMessage("Changes saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the changes.");
+      setError(
+        err instanceof Error ? err.message : "Could not save the changes."
+      );
     } finally {
       setBusy(false);
     }
@@ -125,11 +196,7 @@ export default function CompanyDetailPage() {
       );
 
       setActivities((previous) =>
-        [response.activity, ...previous].sort(
-          (a, b) =>
-            new Date(b.activityDate).getTime() -
-            new Date(a.activityDate).getTime()
-        )
+        sortActivities([response.activity, ...previous])
       );
 
       setActivityTitle("");
@@ -181,15 +248,11 @@ export default function CompanyDetailPage() {
       );
 
       setActivities((previous) =>
-        previous
-          .map((activity) =>
+        sortActivities(
+          previous.map((activity) =>
             activity._id === editingActivityId ? response.activity : activity
           )
-          .sort(
-            (a, b) =>
-              new Date(b.activityDate).getTime() -
-              new Date(a.activityDate).getTime()
-          )
+        )
       );
 
       setEditingActivityId(null);
@@ -252,7 +315,9 @@ export default function CompanyDetailPage() {
       await apiRequest(`/api/companies/${id}`, { method: "DELETE" }, getToken());
       router.push("/companies");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not archive the company.");
+      setError(
+        err instanceof Error ? err.message : "Could not archive the company."
+      );
       setBusy(false);
     }
   }
@@ -329,6 +394,12 @@ export default function CompanyDetailPage() {
               </button>
             </div>
 
+            {activityError && (
+              <p role="alert" className="mb-4 text-red-500">
+                {activityError}
+              </p>
+            )}
+
             {showActivityForm && (
               <form onSubmit={handleAddActivity} className="mb-6 space-y-3">
                 <select
@@ -360,12 +431,6 @@ export default function CompanyDetailPage() {
                   className="w-full rounded border px-3 py-2"
                 />
 
-                {activityError && (
-                  <p role="alert" className="text-red-500">
-                    {activityError}
-                  </p>
-                )}
-
                 <button
                   type="submit"
                   disabled={activityBusy}
@@ -376,13 +441,13 @@ export default function CompanyDetailPage() {
               </form>
             )}
 
-            {activityError && !showActivityForm && (
-              <p role="alert" className="mb-4 text-red-500">
-                {activityError}
+            {activityLoading ? (
+              <p className="text-gray-500">Loading activities...</p>
+            ) : activityLoadError ? (
+              <p role="alert" className="text-red-500">
+                Could not load the Activity Timeline: {activityLoadError}
               </p>
-            )}
-
-            {activities.length === 0 ? (
+            ) : activities.length === 0 ? (
               <p className="text-gray-500">
                 No activities recorded for this company yet.
               </p>
@@ -463,7 +528,7 @@ export default function CompanyDetailPage() {
                         </div>
 
                         <p className="mt-1 text-sm text-gray-500">
-                          {new Date(activity.activityDate).toLocaleString()}
+                          {formatActivityDate(activity.activityDate)}
                         </p>
 
                         {activity.description && (

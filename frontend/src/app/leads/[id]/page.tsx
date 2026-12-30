@@ -65,6 +65,8 @@ export default function LeadDetailPage() {
   const [busy, setBusy] = useState(false);
 
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityLoadError, setActivityLoadError] = useState("");
   const [currentUser, setCurrentUser] = useState<ReturnType<typeof getUser>>(null);
 
   const [showActivityForm, setShowActivityForm] = useState(false);
@@ -83,41 +85,73 @@ export default function LeadDetailPage() {
     useState<Activity["type"]>("call");
 
   useEffect(() => {
-    async function load() {
-      setCurrentUser(getUser());
+    let isMounted = true;
 
+    setCurrentUser(getUser());
+    setLead(null);
+    setError("");
+    setActivities([]);
+    setActivityLoading(true);
+    setActivityLoadError("");
+
+    async function loadLead() {
       try {
-        const [leadResult, activityResult] = await Promise.all([
-          apiRequest<{ data: Lead }>(
-            `/api/leads/${id}`,
-            {},
-            getToken()
-          ),
-          apiRequest<{ activities: Activity[] }>(
-            "/api/activities",
-            {},
-            getToken()
-          ),
-        ]);
+        const result = await apiRequest<{ data: Lead }>(
+          `/api/leads/${id}`,
+          {},
+          getToken()
+        );
 
-        setLead(leadResult.data);
+        if (isMounted) {
+          setLead(result.data);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(
+            err instanceof Error ? err.message : "Could not load the lead."
+          );
+        }
+      }
+    }
 
-        const leadActivities = activityResult.activities.filter(
-          (activity) =>
-            typeof activity.relatedLead === "string"
-              ? activity.relatedLead === id
-              : activity.relatedLead?._id === id
+    async function loadActivities() {
+      try {
+        const result = await apiRequest<{ activities: Activity[] }>(
+          "/api/activities",
+          {},
+          getToken()
+        );
+
+        if (!isMounted) return;
+
+        const leadActivities = result.activities.filter((activity) =>
+          typeof activity.relatedLead === "string"
+            ? activity.relatedLead === id
+            : activity.relatedLead?._id === id
         );
 
         setActivities(sortActivities(leadActivities));
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Could not load the lead."
-        );
+        if (isMounted) {
+          setActivityLoadError(
+            err instanceof Error
+              ? err.message
+              : "Could not load the activity timeline."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setActivityLoading(false);
+        }
       }
     }
 
-    load();
+    loadLead();
+    loadActivities();
+
+    return () => {
+      isMounted = false;
+    };
   }, [id]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -434,7 +468,13 @@ export default function LeadDetailPage() {
               </form>
             )}
 
-            {activities.length === 0 ? (
+            {activityLoading ? (
+              <p className="text-gray-500">Loading activities...</p>
+            ) : activityLoadError ? (
+              <p role="alert" className="text-red-500">
+                Could not load the Activity Timeline: {activityLoadError}
+              </p>
+            ) : activities.length === 0 ? (
               <p className="text-gray-500">
                 No activities recorded for this lead yet.
               </p>
@@ -535,36 +575,37 @@ export default function LeadDetailPage() {
                         </div>
                       )}
 
-                      {canManageActivity && (
-                        <div className="mt-3 flex gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingActivityId(activity._id);
-                              setEditActivityTitle(activity.title);
-                              setEditActivityDescription(
-                                activity.description || ""
-                              );
-                              setEditActivityType(activity.type);
-                              setActivityError("");
-                            }}
-                            className="text-sm text-blue-600 underline"
-                          >
-                            Edit
-                          </button>
+                      {canManageActivity &&
+                        editingActivityId !== activity._id && (
+                          <div className="mt-3 flex gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingActivityId(activity._id);
+                                setEditActivityTitle(activity.title);
+                                setEditActivityDescription(
+                                  activity.description || ""
+                                );
+                                setEditActivityType(activity.type);
+                                setActivityError("");
+                              }}
+                              className="text-sm text-blue-600 underline"
+                            >
+                              Edit
+                            </button>
 
-                          <button
-                            type="button"
-                            disabled={activityBusy}
-                            onClick={() =>
-                              handleDeleteActivity(activity._id)
-                            }
-                            className="text-sm text-red-600 underline disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
+                            <button
+                              type="button"
+                              disabled={activityBusy}
+                              onClick={() =>
+                                handleDeleteActivity(activity._id)
+                              }
+                              className="text-sm text-red-600 underline disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
                     </article>
                   );
                 })}
