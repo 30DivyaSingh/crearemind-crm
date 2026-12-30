@@ -1,12 +1,31 @@
-﻿const mongoose = require("mongoose");
+﻿
+const mongoose = require("mongoose");
 const Task = require("../models/Task");
 const User = require("../models/User");
+
+// Validate that the request body is a valid plain object
+const isValidRequestBody = (body) => {
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    Object.getPrototypeOf(body) === Object.prototype
+  );
+};
 
 // @desc    Create a new task
 // @route   POST /api/tasks
 // @access  Private
 const createTask = async (req, res) => {
   try {
+    // Validate request body
+    if (!isValidRequestBody(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a valid object."
+      });
+    }
+
     const {
       title,
       description,
@@ -16,43 +35,41 @@ const createTask = async (req, res) => {
       priority
     } = req.body;
 
-
-
     const isManager = req.user.role === "manager";
     const finalAssignedTo = isManager ? assignedTo : req.user.userId;
 
     // Validate required fields
     if (
-    !title ||
-    typeof title !== "string" ||
-    !title.trim() ||
-    (!isManager && !req.user.userId) ||
-    (isManager && !assignedTo) ||
-    !dueDate
+      !title ||
+      typeof title !== "string" ||
+      !title.trim() ||
+      (!isManager && !req.user.userId) ||
+      (isManager && !assignedTo) ||
+      !dueDate
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Title, assigned user and due date are required."
-    });
+      });
     }
 
     // Validate description
     if (
-    description !== undefined &&
-    typeof description !== "string"
+      description !== undefined &&
+      typeof description !== "string"
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Description must be a text value."
-    });
+      });
     }
 
     // Validate assigned user ID
     if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Invalid assigned user ID."
-    });
+      });
     }
 
     // Validate due date
@@ -87,18 +104,18 @@ const createTask = async (req, res) => {
 
     // Reminder should not be later than the due date
     if (reminderAt && new Date(reminderAt) > new Date(dueDate)) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Reminder date cannot be later than the due date."
-    });
+      });
     }
 
     // Validate priority
     if (priority && !["low", "medium", "high"].includes(priority)) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Priority must be low, medium or high."
-    });
+      });
     }
 
     // Check whether the assigned user exists
@@ -256,13 +273,30 @@ const getUpcomingReminders = async (req, res) => {
 // @access  Private
 const updateTask = async (req, res) => {
   try {
+    // Validate request body
+    if (!isValidRequestBody(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a valid object."
+      });
+    }
+
+    // Reject empty update requests
+    if (Object.keys(req.body).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one field is required to update a task."
+      });
+    }
+
     // Validate task ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Invalid task ID."
-    });
+      });
     }
+
     const task = await Task.findById(req.params.id);
 
     // Check whether task exists
@@ -281,6 +315,7 @@ const updateTask = async (req, res) => {
 
     const isAssignedUser =
       task.assignedTo.toString() === req.user.userId.toString();
+
     // Assigned users who are not creators can update status only.
     const isStatusOnlyUser =
       !isManager && !isCreator && isAssignedUser;
@@ -322,50 +357,53 @@ const updateTask = async (req, res) => {
       status,
       priority
     } = req.body;
+
     const finalAssignedTo = assignedTo !== undefined
       ? assignedTo
       : task.assignedTo;
 
     // Validate title
-    if (title !== undefined &&
-        (typeof title !== "string" || !title.trim())) {
-    return res.status(400).json({
+    if (
+      title !== undefined &&
+      (typeof title !== "string" || !title.trim())
+    ) {
+      return res.status(400).json({
         success: false,
         message: "Task title cannot be empty."
-    });
+      });
     }
 
     // Validate description
     if (
-    description !== undefined &&
-    typeof description !== "string"
+      description !== undefined &&
+      typeof description !== "string"
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Description must be a text value."
-    });
+      });
     }
 
     // Validate status
     if (
-    status !== undefined &&
-    !["pending", "in-progress", "completed", "cancelled"].includes(status)
+      status !== undefined &&
+      !["pending", "in-progress", "completed", "cancelled"].includes(status)
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Invalid task status."
-    });
+      });
     }
 
     // Validate priority
     if (
-    priority !== undefined &&
-    !["low", "medium", "high"].includes(priority)
+      priority !== undefined &&
+      !["low", "medium", "high"].includes(priority)
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Invalid task priority."
-    });
+      });
     }
 
     // Validate due date
@@ -414,13 +452,14 @@ const updateTask = async (req, res) => {
 
     // Verify new assigned user
     if (assignedTo) {
-        if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid assigned user ID."
-            });
-        }
-        const assignedUser = await User.findById(finalAssignedTo);
+      if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid assigned user ID."
+        });
+      }
+
+      const assignedUser = await User.findById(finalAssignedTo);
 
       if (!assignedUser || !assignedUser.isActive) {
         return res.status(404).json({
@@ -431,37 +470,42 @@ const updateTask = async (req, res) => {
 
       task.assignedTo = assignedTo;
     }
+
     // Validate reminder date against due date
     const finalDueDate = dueDate !== undefined
-    ? new Date(dueDate)
-    : task.dueDate;
+      ? new Date(dueDate)
+      : task.dueDate;
 
     const finalReminderAt = reminderAt !== undefined
-    ? (reminderAt ? new Date(reminderAt) : null)
-    : task.reminderAt;
+      ? (reminderAt ? new Date(reminderAt) : null)
+      : task.reminderAt;
 
     if (
-    finalReminderAt &&
-    finalReminderAt > finalDueDate
+      finalReminderAt &&
+      finalReminderAt > finalDueDate
     ) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Reminder date cannot be later than the due date."
-    });
+      });
     }
 
     // Update permitted fields
     if (title !== undefined) task.title = title.trim();
+
     if (description !== undefined) {
-    task.description = description.trim();
+      task.description = description.trim();
     }
+
     if (dueDate !== undefined) task.dueDate = dueDate;
+
     if (reminderAt !== undefined) {
       task.reminderAt =
         reminderAt === "" || reminderAt === null
           ? null
           : reminderAt;
     }
+
     if (status !== undefined) task.status = status;
     if (priority !== undefined) task.priority = priority;
 
@@ -489,11 +533,12 @@ const deleteTask = async (req, res) => {
   try {
     // Validate task ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-    return res.status(400).json({
+      return res.status(400).json({
         success: false,
         message: "Invalid task ID."
-    });
+      });
     }
+
     const task = await Task.findById(req.params.id);
 
     // Check whether task exists

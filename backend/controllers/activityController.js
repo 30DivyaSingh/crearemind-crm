@@ -16,6 +16,16 @@ const LINK_FIELDS = [
 
 const ALLOWED_TYPES = ["call", "meeting", "email", "note"];
 
+// Validate that the request body is a valid plain object.
+const isValidRequestBody = (body) => {
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    Object.getPrototypeOf(body) === Object.prototype
+  );
+};
+
 // Validate activity date: must be a non-empty valid date string.
 const isValidActivityDate = (value) => {
   return (
@@ -127,6 +137,14 @@ const validateActivityLink = async (field, recordId, user) => {
 // @access  Private
 const createActivity = async (req, res) => {
   try {
+    // Validate request body.
+    if (!isValidRequestBody(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a valid object."
+      });
+    }
+
     const {
       type,
       title,
@@ -331,6 +349,22 @@ const getActivities = async (req, res) => {
 // @access  Private
 const updateActivity = async (req, res) => {
   try {
+    // Validate request body.
+    if (!isValidRequestBody(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a valid object."
+      });
+    }
+
+    // Reject empty update requests.
+    if (Object.keys(req.body).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one field is required to update an activity."
+      });
+    }
+
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -428,8 +462,6 @@ const updateActivity = async (req, res) => {
     }
 
     // Revalidate every resulting link, including existing links.
-    // This catches records that have been archived or whose ownership
-    // permissions have changed since the activity was created.
     for (const field of LINK_FIELDS) {
       if (updatedLinks[field]) {
         const result = await validateActivityLink(
