@@ -7,12 +7,26 @@ const Contact = require("../models/Contact");
 const Company = require("../models/Company");
 const Deal = require("../models/Deal");
 
+const LINK_FIELDS = [
+  "relatedLead",
+  "relatedContact",
+  "relatedCompany",
+  "relatedDeal"
+];
+
+const ALLOWED_TYPES = ["call", "meeting", "email", "note"];
+
+// Validate activity date: must be a non-empty valid date string.
+const isValidActivityDate = (value) => {
+  return (
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    Number.isFinite(new Date(value).getTime())
+  );
+};
+
 // Validate access to a Lead, Contact or Company.
 const validateRelatedRecord = async (Model, recordId, user) => {
-  if (!recordId) {
-    return { valid: true, record: null };
-  }
-
   if (!mongoose.Types.ObjectId.isValid(recordId)) {
     return {
       valid: false,
@@ -27,7 +41,7 @@ const validateRelatedRecord = async (Model, recordId, user) => {
     return {
       valid: false,
       statusCode: 404,
-      message: "Linked CRM record not found."
+      message: "Linked CRM record not found or archived."
     };
   }
 
@@ -65,7 +79,7 @@ const validateRelatedDeal = async (dealId, user) => {
     return {
       valid: false,
       statusCode: 404,
-      message: "Linked Deal not found."
+      message: "Linked Deal not found or archived."
     };
   }
 
@@ -108,15 +122,6 @@ const validateActivityLink = async (field, recordId, user) => {
   }
 };
 
-const LINK_FIELDS = [
-  "relatedLead",
-  "relatedContact",
-  "relatedCompany",
-  "relatedDeal"
-];
-
-const ALLOWED_TYPES = ["call", "meeting", "email", "note"];
-
 // @desc    Create a new activity
 // @route   POST /api/activities
 // @access  Private
@@ -130,20 +135,19 @@ const createActivity = async (req, res) => {
     } = req.body;
 
     const links = Object.fromEntries(
-      LINK_FIELDS.map((field) => [field, req.body[field] || null])
+      LINK_FIELDS.map((field) => [
+        field,
+        req.body[field] || null
+      ])
     );
 
-    if (!type || !title) {
+    if (
+      typeof type !== "string" ||
+      !ALLOWED_TYPES.includes(type)
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Activity type and title are required."
-      });
-    }
-
-    if (!ALLOWED_TYPES.includes(type)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid activity type."
+        message: "Activity type must be call, meeting, email or note."
       });
     }
 
@@ -166,11 +170,11 @@ const createActivity = async (req, res) => {
 
     if (
       activityDate !== undefined &&
-      isNaN(Date.parse(activityDate))
+      !isValidActivityDate(activityDate)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid activity date."
+        message: "Please provide a valid, non-empty activity date string."
       });
     }
 
@@ -362,13 +366,14 @@ const updateActivity = async (req, res) => {
       activityDate
     } = req.body;
 
+    // Validate activity type.
     if (
       type !== undefined &&
-      !ALLOWED_TYPES.includes(type)
+      (typeof type !== "string" || !ALLOWED_TYPES.includes(type))
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid activity type."
+        message: "Activity type must be call, meeting, email or note."
       });
     }
 
@@ -392,17 +397,18 @@ const updateActivity = async (req, res) => {
       });
     }
 
+    // Validate date only when a new date is supplied.
     if (
       activityDate !== undefined &&
-      isNaN(Date.parse(activityDate))
+      !isValidActivityDate(activityDate)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid activity date."
+        message: "Please provide a valid, non-empty activity date string."
       });
     }
 
-    // Preserve existing links unless the request changes them.
+    // Preserve existing links unless explicitly changed.
     const updatedLinks = {};
 
     for (const field of LINK_FIELDS) {
@@ -421,14 +427,14 @@ const updateActivity = async (req, res) => {
       });
     }
 
-    // Validate every newly supplied non-empty link.
+    // Revalidate every resulting link, including existing links.
+    // This catches records that have been archived or whose ownership
+    // permissions have changed since the activity was created.
     for (const field of LINK_FIELDS) {
-      const value = req.body[field];
-
-      if (value !== undefined && value !== null && value !== "") {
+      if (updatedLinks[field]) {
         const result = await validateActivityLink(
           field,
-          value,
+          updatedLinks[field],
           req.user
         );
 
@@ -454,9 +460,7 @@ const updateActivity = async (req, res) => {
 
     // Apply all linked-record changes, including explicit clearing.
     for (const field of LINK_FIELDS) {
-      if (req.body[field] !== undefined) {
-        activity[field] = req.body[field] || null;
-      }
+      activity[field] = updatedLinks[field];
     }
 
     await activity.save();

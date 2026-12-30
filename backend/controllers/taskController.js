@@ -219,7 +219,7 @@ const getOverdueTasks = async (req, res) => {
 const getUpcomingReminders = async (req, res) => {
   try {
     let filter = {
-      reminderAt: { $gte: new Date() },
+      reminderAt: { $ne: null },
       status: { $nin: ["completed", "cancelled"] }
     };
 
@@ -281,6 +281,30 @@ const updateTask = async (req, res) => {
 
     const isAssignedUser =
       task.assignedTo.toString() === req.user.userId.toString();
+    // Assigned users who are not creators can update status only.
+    const isStatusOnlyUser =
+      !isManager && !isCreator && isAssignedUser;
+
+    const nonStatusFields = [
+      "title",
+      "description",
+      "assignedTo",
+      "dueDate",
+      "reminderAt",
+      "priority"
+    ];
+
+    if (
+      isStatusOnlyUser &&
+      nonStatusFields.some((field) =>
+        Object.prototype.hasOwnProperty.call(req.body, field)
+      )
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Assigned users can only update task status."
+      });
+    }
 
     if (!isManager && !isCreator && !isAssignedUser) {
       return res.status(403).json({
@@ -432,7 +456,12 @@ const updateTask = async (req, res) => {
     task.description = description.trim();
     }
     if (dueDate !== undefined) task.dueDate = dueDate;
-    if (reminderAt !== undefined) task.reminderAt = reminderAt;
+    if (reminderAt !== undefined) {
+      task.reminderAt =
+        reminderAt === "" || reminderAt === null
+          ? null
+          : reminderAt;
+    }
     if (status !== undefined) task.status = status;
     if (priority !== undefined) task.priority = priority;
 
