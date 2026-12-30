@@ -47,6 +47,9 @@ const dealSchema = new Schema(
     stage: { type: String, enum: STAGES, default: "New" },
     stageHistory: [stageHistorySchema],
     expectedCloseDate: { type: Date },
+    isArchived: { type: Boolean, default: false },
+    closedAt: { type: Date },
+    lostReason: { type: String, trim: true, maxlength: 500 },
     owner: { type: Schema.Types.ObjectId, ref: "User", required: true }
   },
   { timestamps: true }

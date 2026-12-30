@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -5,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import StateMessage from "@/components/ui/StateMessage";
 import { apiRequest } from "@/services/api";
+import ConvertLead from "./ConvertLead";
 import { getToken as readToken, getUser } from "@/services/session";
 
 const fields = [
@@ -127,11 +129,16 @@ export default function LeadDetailPage() {
     const data = Object.fromEntries(new FormData(event.currentTarget));
 
     try {
-      const result = await apiRequest<{ duplicates: { name: string }[] }>(
+      const result = await apiRequest<{
+        data: Lead;
+        duplicates: { name: string }[];
+      }>(
         `/api/leads/${id}`,
         { method: "PATCH", body: JSON.stringify(data) },
         getToken()
       );
+
+      setLead(result.data);
 
       const names = result.duplicates.map((d) => d.name).join(", ");
 
@@ -565,6 +572,13 @@ export default function LeadDetailPage() {
             )}
           </section>
         </>
+      )}
+
+      {lead?.status === "Qualified" && (
+        <ConvertLead
+          leadId={id}
+          defaultTitle={`${lead.companyName || lead.name} deal`}
+        />
       )}
     </div>
   );
