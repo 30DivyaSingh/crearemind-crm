@@ -96,4 +96,4 @@ Errors return `success: false` with a `message`.
 
 ## Notes for other modules
 - Queries on deals should skip archived ones: `{ isArchived: { $ne: true } }`.
-- The frontend Deal pages (including `/deals/[id]`) are not built yet.
+- The Deal frontend list and detail pages are being integrated separately through PR #19.
