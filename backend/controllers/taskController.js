@@ -18,7 +18,6 @@ const isValidRequestBody = (body) => {
 // @access  Private
 const createTask = async (req, res) => {
   try {
-    // Validate request body
     if (!isValidRequestBody(req.body)) {
       return res.status(400).json({
         success: false,
@@ -38,7 +37,6 @@ const createTask = async (req, res) => {
     const isManager = req.user.role === "manager";
     const finalAssignedTo = isManager ? assignedTo : req.user.userId;
 
-    // Validate required fields
     if (
       !title ||
       typeof title !== "string" ||
@@ -53,7 +51,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Validate description
     if (
       description !== undefined &&
       typeof description !== "string"
@@ -64,7 +61,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Validate assigned user ID
     if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
       return res.status(400).json({
         success: false,
@@ -72,7 +68,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Validate due date
     const parsedDueDate = new Date(dueDate);
 
     if (
@@ -86,7 +81,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Validate reminder date
     if (reminderAt !== undefined && reminderAt !== null && reminderAt !== "") {
       const parsedReminderAt = new Date(reminderAt);
 
@@ -102,7 +96,6 @@ const createTask = async (req, res) => {
       }
     }
 
-    // Reminder should not be later than the due date
     if (reminderAt && new Date(reminderAt) > new Date(dueDate)) {
       return res.status(400).json({
         success: false,
@@ -110,7 +103,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Validate priority
     if (priority && !["low", "medium", "high"].includes(priority)) {
       return res.status(400).json({
         success: false,
@@ -118,7 +110,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Check whether the assigned user exists
     const assignedUser = await User.findById(finalAssignedTo);
 
     if (!assignedUser || !assignedUser.isActive) {
@@ -128,7 +119,6 @@ const createTask = async (req, res) => {
       });
     }
 
-    // Create task
     const task = await Task.create({
       title: title.trim(),
       description: description ? description.trim() : "",
@@ -161,7 +151,6 @@ const getTasks = async (req, res) => {
   try {
     let filter = {};
 
-    // Managers can view all tasks
     if (req.user.role !== "manager") {
       filter = {
         $or: [
@@ -201,7 +190,6 @@ const getOverdueTasks = async (req, res) => {
       status: { $nin: ["completed", "cancelled"] }
     };
 
-    // Sales representatives can only view their own tasks
     if (req.user.role !== "manager") {
       filter.$or = [
         { createdBy: req.user.userId },
@@ -230,40 +218,62 @@ const getOverdueTasks = async (req, res) => {
   }
 };
 
-// @desc    Get upcoming task reminders
+// @desc    Get upcoming and missed task reminders
 // @route   GET /api/tasks/reminders
 // @access  Private
 const getUpcomingReminders = async (req, res) => {
   try {
-    let filter = {
+    const now = new Date();
+
+    // Only pending tasks with a reminder date are included.
+    const baseFilter = {
       reminderAt: { $ne: null },
-      status: { $nin: ["completed", "cancelled"] }
+      status: "pending"
     };
 
-    // Sales representatives can only view their own tasks
+    // Managers can see all reminders.
+    // Sales representatives can see their created or assigned tasks.
     if (req.user.role !== "manager") {
-      filter.$or = [
+      baseFilter.$or = [
         { createdBy: req.user.userId },
         { assignedTo: req.user.userId }
       ];
     }
 
-    const tasks = await Task.find(filter)
+    // Present and future reminders
+    const upcoming = await Task.find({
+      ...baseFilter,
+      reminderAt: { $ne: null, $gte: now }
+    })
+      .populate("createdBy", "name email")
+      .populate("assignedTo", "name email")
+      .sort({ reminderAt: 1 });
+
+    // Past reminders
+    const missed = await Task.find({
+      ...baseFilter,
+      reminderAt: { $ne: null, $lt: now }
+    })
       .populate("createdBy", "name email")
       .populate("assignedTo", "name email")
       .sort({ reminderAt: 1 });
 
     res.status(200).json({
       success: true,
-      count: tasks.length,
-      tasks
+      count: upcoming.length + missed.length,
+      upcoming,
+      missed,
+
+      // Retain combined tasks for compatibility.
+      tasks: [...upcoming, ...missed]
     });
 
   } catch (error) {
-    console.error("Get upcoming reminders error:", error);
+    console.error("Get task reminders error:", error);
+
     res.status(500).json({
       success: false,
-      message: "Server error while fetching upcoming reminders."
+      message: "Server error while fetching task reminders."
     });
   }
 };
@@ -273,7 +283,6 @@ const getUpcomingReminders = async (req, res) => {
 // @access  Private
 const updateTask = async (req, res) => {
   try {
-    // Validate request body
     if (!isValidRequestBody(req.body)) {
       return res.status(400).json({
         success: false,
@@ -281,7 +290,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Reject empty update requests
     if (Object.keys(req.body).length === 0) {
       return res.status(400).json({
         success: false,
@@ -289,7 +297,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Validate task ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -299,7 +306,6 @@ const updateTask = async (req, res) => {
 
     const task = await Task.findById(req.params.id);
 
-    // Check whether task exists
     if (!task) {
       return res.status(404).json({
         success: false,
@@ -307,7 +313,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Check whether user has permission
     const isManager = req.user.role === "manager";
 
     const isCreator =
@@ -316,7 +321,6 @@ const updateTask = async (req, res) => {
     const isAssignedUser =
       task.assignedTo.toString() === req.user.userId.toString();
 
-    // Assigned users who are not creators can update status only.
     const isStatusOnlyUser =
       !isManager && !isCreator && isAssignedUser;
 
@@ -362,7 +366,6 @@ const updateTask = async (req, res) => {
       ? assignedTo
       : task.assignedTo;
 
-    // Validate title
     if (
       title !== undefined &&
       (typeof title !== "string" || !title.trim())
@@ -373,7 +376,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Validate description
     if (
       description !== undefined &&
       typeof description !== "string"
@@ -384,7 +386,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Validate status
     if (
       status !== undefined &&
       !["pending", "in-progress", "completed", "cancelled"].includes(status)
@@ -395,7 +396,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Validate priority
     if (
       priority !== undefined &&
       !["low", "medium", "high"].includes(priority)
@@ -406,7 +406,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Validate due date
     if (dueDate !== undefined) {
       const parsedDueDate = new Date(dueDate);
 
@@ -422,7 +421,6 @@ const updateTask = async (req, res) => {
       }
     }
 
-    // Validate reminder date
     if (reminderAt !== undefined && reminderAt !== null && reminderAt !== "") {
       const parsedReminderAt = new Date(reminderAt);
 
@@ -438,7 +436,6 @@ const updateTask = async (req, res) => {
       }
     }
 
-    // Only managers can assign tasks to other users
     if (
       assignedTo !== undefined &&
       !isManager &&
@@ -450,7 +447,6 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Verify new assigned user
     if (assignedTo) {
       if (!mongoose.Types.ObjectId.isValid(finalAssignedTo)) {
         return res.status(400).json({
@@ -471,7 +467,6 @@ const updateTask = async (req, res) => {
       task.assignedTo = assignedTo;
     }
 
-    // Validate reminder date against due date
     const finalDueDate = dueDate !== undefined
       ? new Date(dueDate)
       : task.dueDate;
@@ -490,14 +485,17 @@ const updateTask = async (req, res) => {
       });
     }
 
-    // Update permitted fields
-    if (title !== undefined) task.title = title.trim();
+    if (title !== undefined) {
+      task.title = title.trim();
+    }
 
     if (description !== undefined) {
       task.description = description.trim();
     }
 
-    if (dueDate !== undefined) task.dueDate = dueDate;
+    if (dueDate !== undefined) {
+      task.dueDate = dueDate;
+    }
 
     if (reminderAt !== undefined) {
       task.reminderAt =
@@ -506,8 +504,13 @@ const updateTask = async (req, res) => {
           : reminderAt;
     }
 
-    if (status !== undefined) task.status = status;
-    if (priority !== undefined) task.priority = priority;
+    if (status !== undefined) {
+      task.status = status;
+    }
+
+    if (priority !== undefined) {
+      task.priority = priority;
+    }
 
     await task.save();
 
@@ -519,6 +522,7 @@ const updateTask = async (req, res) => {
 
   } catch (error) {
     console.error("Update task error:", error);
+
     res.status(500).json({
       success: false,
       message: "Server error while updating task."
@@ -531,7 +535,6 @@ const updateTask = async (req, res) => {
 // @access  Private
 const deleteTask = async (req, res) => {
   try {
-    // Validate task ID
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -541,7 +544,6 @@ const deleteTask = async (req, res) => {
 
     const task = await Task.findById(req.params.id);
 
-    // Check whether task exists
     if (!task) {
       return res.status(404).json({
         success: false,
@@ -549,7 +551,6 @@ const deleteTask = async (req, res) => {
       });
     }
 
-    // Check user permissions
     const isManager = req.user.role === "manager";
 
     const isCreator =
@@ -571,6 +572,7 @@ const deleteTask = async (req, res) => {
 
   } catch (error) {
     console.error("Delete task error:", error);
+
     res.status(500).json({
       success: false,
       message: "Server error while deleting task."

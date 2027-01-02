@@ -59,6 +59,7 @@ function formatDueDate(value?: string | null): string {
 export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [upcomingReminders, setUpcomingReminders] = useState<Task[]>([]);
+  const [missedReminders, setMissedReminders] = useState<Task[]>([]);
   const [overdueTasks, setOverdueTasks] = useState<Task[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,7 +120,13 @@ export default function TasksPage() {
             {},
             token
           ),
-          apiRequest<{ success: boolean; tasks: Task[] }>(
+          apiRequest<{
+            success: boolean;
+            count: number;
+            upcoming: Task[];
+            missed: Task[];
+            tasks: Task[];
+          }>(
             "/api/tasks/reminders",
             {},
             token
@@ -158,7 +165,8 @@ export default function TasksPage() {
         }
         setTasks(taskResponse.tasks);
         setActivities(activityResponse.activities);
-        setUpcomingReminders(reminderResponse.tasks);
+        setUpcomingReminders(reminderResponse.upcoming);
+        setMissedReminders(reminderResponse.missed);
         setOverdueTasks(overdueResponse.tasks);
       } catch (err) {
         setError(
@@ -169,8 +177,33 @@ export default function TasksPage() {
       }
     }
 
-    loadPageData();
-  }, []);
+        async function refreshReminders() {
+          try {
+            const token = getToken();
+
+            if (!token) return;
+
+            const response = await apiRequest<{
+              success: boolean;
+              upcoming: Task[];
+              missed: Task[];
+            }>("/api/tasks/reminders", {}, token);
+
+            setUpcomingReminders(response.upcoming);
+            setMissedReminders(response.missed);
+          } catch (err) {
+            console.error("Unable to refresh reminders:", err);
+          }
+        }
+
+        loadPageData();
+
+        const reminderInterval = window.setInterval(() => {
+          void refreshReminders();
+        }, 60_000);
+
+        return () => window.clearInterval(reminderInterval);
+      }, []);
 
   const filteredTasks = tasks.filter((task) => {
     if (filter === "all") return true;
@@ -257,6 +290,13 @@ export default function TasksPage() {
         )
       );
 
+      setUpcomingReminders((previous) =>
+        previous.filter((task) => task._id !== id)
+      );
+      setMissedReminders((previous) =>
+        previous.filter((task) => task._id !== id)
+      );
+
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update task.");
@@ -332,6 +372,15 @@ export default function TasksPage() {
             : task
         )
       );
+
+      if (status !== "pending") {
+        setUpcomingReminders((previous) =>
+          previous.filter((task) => task._id !== id)
+        );
+        setMissedReminders((previous) =>
+          previous.filter((task) => task._id !== id)
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update task status.");
     }
@@ -554,30 +603,76 @@ export default function TasksPage() {
             </div>
           ))}
         </section>
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
-                <h2 className="text-lg font-bold text-blue-900">
-                Upcoming Reminders
-                </h2>
-                <p className="mt-1 text-3xl font-bold text-blue-700">
-                {upcomingReminders.length}
-                </p>
-                <p className="mt-1 text-sm text-blue-700">
-                Tasks with upcoming reminder dates
-                </p>
-            </div>
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
+            <h2 className="text-lg font-bold text-blue-900">
+              Upcoming Reminders
+            </h2>
+            <p className="mt-1 text-3xl font-bold text-blue-700">
+              {upcomingReminders.length}
+            </p>
 
-            <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
-                <h2 className="text-lg font-bold text-red-900">
-                Overdue Tasks
-                </h2>
-                <p className="mt-1 text-3xl font-bold text-red-700">
-                {overdueTasks.length}
-                </p>
-                <p className="mt-1 text-sm text-red-700">
-                Tasks past their due date
-                </p>
-            </div>
+            {upcomingReminders.length === 0 ? (
+              <p className="mt-3 text-sm text-blue-700">
+                No upcoming reminders.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {upcomingReminders.map((task) => (
+                  <li
+                    key={task._id}
+                    className="rounded-lg border border-blue-200 bg-white p-3"
+                  >
+                    <p className="font-semibold text-blue-900">{task.title}</p>
+                    <p className="mt-1 text-xs text-blue-700">
+                      {formatSafeDate(task.reminderAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-orange-200 bg-orange-50 p-5">
+            <h2 className="text-lg font-bold text-orange-900">
+              Missed Reminders
+            </h2>
+            <p className="mt-1 text-3xl font-bold text-orange-700">
+              {missedReminders.length}
+            </p>
+
+            {missedReminders.length === 0 ? (
+              <p className="mt-3 text-sm text-orange-700">
+                No missed reminders.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {missedReminders.map((task) => (
+                  <li
+                    key={task._id}
+                    className="rounded-lg border border-orange-200 bg-white p-3"
+                  >
+                    <p className="font-semibold text-orange-900">{task.title}</p>
+                    <p className="mt-1 text-xs text-orange-700">
+                      {formatSafeDate(task.reminderAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
+            <h2 className="text-lg font-bold text-red-900">
+              Overdue Tasks
+            </h2>
+            <p className="mt-1 text-3xl font-bold text-red-700">
+              {overdueTasks.length}
+            </p>
+            <p className="mt-1 text-sm text-red-700">
+              Tasks past their due date
+            </p>
+          </div>
         </section>
 
         {showForm && (
