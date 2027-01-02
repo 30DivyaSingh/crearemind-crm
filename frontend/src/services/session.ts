@@ -11,6 +11,17 @@ export function saveSession(token: string, user: User) {
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
+export function getUser(): User | null {
+  const user = localStorage.getItem(USER_KEY);
+
+  if (!user) return null;
+
+  try {
+    return JSON.parse(user) as User;
+  } catch {
+    return null;
+  }
+}
 
 export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
